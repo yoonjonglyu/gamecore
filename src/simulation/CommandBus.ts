@@ -206,6 +206,9 @@ export class CommandBus<Commands extends CommandMap = CoreCommands> {
       return this._reject(command, `No handler registered for command '${typeName}'`);
     }
 
+    // Replay must repeat middleware/handler input, not their mutated output.
+    const recordedPayload = this._recorder ? safeClone(command.payload) : undefined;
+    const recordedActorId = command.actorId;
     for (const mw of [...this._middlewares]) {
       try {
         const res = normalizeValidation(mw(command), `Command '${typeName}' rejected by middleware`);
@@ -238,7 +241,7 @@ export class CommandBus<Commands extends CommandMap = CoreCommands> {
     }
 
     if (this._recorder) {
-      this._recorder.recordAction(tick, typeName, command.payload);
+      this._recorder.recordAction(tick, typeName, recordedPayload, recordedActorId);
     }
 
     const result: CommandDispatchResult = {

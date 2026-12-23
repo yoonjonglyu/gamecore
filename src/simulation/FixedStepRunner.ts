@@ -135,20 +135,7 @@ export class FixedStepRunner<
 
       this._tick += 1;
       this.commands.flush(this._tick);
-      const savedTimeScale = this.world.timeScale;
-      this.world.timeScale = 1;
-      try {
-        this.world.update(this.stepMs, this._mode);
-      } finally {
-        this.world.timeScale = savedTimeScale;
-      }
-      this.world.bus.emit('simulation:tick' as any, {
-        tick: this._tick,
-        stepMs: this.stepMs,
-        elapsedMs: this.elapsedMs,
-      } as any);
-
-      this._onTick?.(this._tick, this.stepMs);
+      this._advanceWorldTick();
 
       if (this._recorder && this._checkpointInterval > 0 && this._tick % this._checkpointInterval === 0) {
         this._recorder.recordCheckpoint(this._tick, this.world.hash());
@@ -241,26 +228,37 @@ export class FixedStepRunner<
         (t) => {
           if (t === 0) return;
           this._tick = t;
-          this.world.update(this.stepMs, this._mode);
-          this.world.bus.emit('simulation:tick' as any, {
-            tick: this._tick,
-            stepMs: this.stepMs,
-            elapsedMs: this.elapsedMs,
-          } as any);
-          this._onTick?.(this._tick, this.stepMs);
+          this._advanceWorldTick();
         },
         (action) => {
           this.commands.dispatch(action.actionType as keyof Commands, action.payload, {
             tick: action.tick,
+            actorId: action.actorId,
           });
         },
-        verify ? () => this.world.hash() : undefined,
+        verify ? () => this.world.hash({ includeEntityIdCounter: player.data.hashVersion === 2 }) : undefined,
         options?.maxTicks,
       );
     } finally {
       this._recorder = prevRecorder;
       this.commands.bindRecorder(prevRecorder);
     }
+  }
+
+  private _advanceWorldTick(): void {
+    const savedTimeScale = this.world.timeScale;
+    this.world.timeScale = 1;
+    try {
+      this.world.update(this.stepMs, this._mode);
+    } finally {
+      this.world.timeScale = savedTimeScale;
+    }
+    this.world.bus.emit('simulation:tick' as any, {
+      tick: this._tick,
+      stepMs: this.stepMs,
+      elapsedMs: this.elapsedMs,
+    } as any);
+    this._onTick?.(this._tick, this.stepMs);
   }
 
   reset(initialTick = 0): void {

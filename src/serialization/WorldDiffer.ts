@@ -28,6 +28,8 @@ export interface TagSyncPatch {
 export interface WorldDelta {
   /** 델타 생성 시점 타임스탬프 또는 틱 번호 */
   timestamp: number;
+  /** Authoritative allocator watermark, optional for legacy deltas. */
+  nextEntityId?: number;
   /** 새로 스폰된 엔티티 목록 */
   created: SerializedEntity[];
   /** 파괴/삭제된 엔티티 ID 목록 */
@@ -212,6 +214,7 @@ export class WorldDiffer {
 
     return {
       timestamp: Date.now(),
+      nextEntityId: currentSerialized.nextEntityId,
       created,
       destroyed,
       updatedComponents,
@@ -294,6 +297,7 @@ export class WorldDiffer {
         world.blackboard.set(k, v);
       }
     }
+    if (delta.nextEntityId !== undefined) world.restoreNextEntityId(delta.nextEntityId);
     if (delta.removedBlackboardKeys) {
       for (const k of delta.removedBlackboardKeys) {
         world.blackboard.delete(k);

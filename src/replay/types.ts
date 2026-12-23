@@ -10,6 +10,8 @@ export interface ReplayAction {
   actionType: string;
   /** 액션 상세 페이로드 데이터 */
   payload?: any;
+  /** Actor context for custom command handlers; absent in legacy recordings. */
+  actorId?: string | number;
 }
 
 export interface ReplayCheckpoint {
@@ -24,6 +26,8 @@ export interface ReplayData {
   seed: number | string;
   /** 엔진/게임 버전 */
   version: string;
+  /** Hash schema 2 includes the entity ID allocator; absent is legacy schema 1. */
+  hashVersion?: 2;
   /** 녹화 시작 타임스탬프 */
   timestamp: number;
   /** 추가 초기 메타데이터 (참가자 명단, 던전 ID 등) */

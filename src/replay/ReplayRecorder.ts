@@ -39,8 +39,8 @@ export class ReplayRecorder {
   /**
    * 특정 틱 시점의 액션을 기록합니다.
    */
-  recordAction(tick: number, actionType: string, payload?: any): this {
-    this._actions.push({ tick, actionType, payload: safeClone(payload) });
+  recordAction(tick: number, actionType: string, payload?: any, actorId?: string | number): this {
+    this._actions.push({ tick, actionType, payload: safeClone(payload), ...(actorId !== undefined ? { actorId } : {}) });
     return this;
   }
 
@@ -71,6 +71,7 @@ export class ReplayRecorder {
     return {
       seed: this.seed,
       version: this.version,
+      hashVersion: 2,
       timestamp: this.timestamp,
       metadata: this.metadata,
       actions: [...this._actions],

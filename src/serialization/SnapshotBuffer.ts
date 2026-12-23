@@ -80,7 +80,7 @@ export class SnapshotBuffer {
     const entry: WorldSnapshotEntry = {
       tick: normalizedTick,
       hash: world.hash({ includePrngState: this._includePrngState }),
-      state: this._serializer.serialize(world, { includePrngState: this._includePrngState }),
+      state: JSON.parse(JSON.stringify(this._serializer.serialize(world, { includePrngState: this._includePrngState }))),
       runnerState: runner ? runner.exportState() : undefined,
     };
 
@@ -92,11 +92,16 @@ export class SnapshotBuffer {
       this._entries.delete(oldestKey);
     }
 
-    return entry;
+    return this._copyEntry(entry);
   }
 
   get(tick: number): WorldSnapshotEntry | undefined {
-    return this._entries.get(Math.floor(tick));
+    const entry = this._entries.get(Math.floor(tick));
+    return entry ? this._copyEntry(entry) : undefined;
+  }
+
+  private _copyEntry(entry: WorldSnapshotEntry): WorldSnapshotEntry {
+    return JSON.parse(JSON.stringify(entry));
   }
 
   has(tick: number): boolean {
@@ -110,7 +115,7 @@ export class SnapshotBuffer {
   getLatest(): WorldSnapshotEntry | undefined {
     const sorted = this.ticks();
     if (sorted.length === 0) return undefined;
-    return this._entries.get(sorted[sorted.length - 1]);
+    return this.get(sorted[sorted.length - 1]);
   }
 
   getNearestBefore(tick: number): WorldSnapshotEntry | undefined {
@@ -123,7 +128,7 @@ export class SnapshotBuffer {
         break;
       }
     }
-    return best;
+    return best ? this._copyEntry(best) : undefined;
   }
 
   pruneBefore(minTick: number): void {
@@ -201,7 +206,8 @@ export class SnapshotBuffer {
           parsedServer.prngState === undefined ||
           local.state.prngState === undefined ||
           JSON.stringify(local.state.prngState) === JSON.stringify(parsedServer.prngState);
-        matches = sameEntities && sameBlackboard && samePrng;
+        const sameCounter = parsedServer.nextEntityId === undefined || local.state.nextEntityId === parsedServer.nextEntityId;
+        matches = sameEntities && sameBlackboard && samePrng && sameCounter;
       }
 
       if (matches) {

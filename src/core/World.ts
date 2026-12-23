@@ -267,6 +267,17 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
   // Entity 관리
   // ──────────────────────────────────────────────
 
+  /** Next automatically allocated entity ID, persisted for deterministic rollback. */
+  get nextEntityId(): number { return this._nextEntityId; }
+
+  /** Restore an authoritative allocator watermark without colliding with existing IDs. */
+  restoreNextEntityId(next: number): void {
+    if (!Number.isSafeInteger(next) || next < 0) return;
+    let minimum = 0;
+    for (const id of this._entities.keys()) minimum = Math.max(minimum, id + 1);
+    this._nextEntityId = Math.max(minimum, next);
+  }
+
   createEntity(...tags: string[]): Entity {
     while (this._entities.has(this._nextEntityId) || this._pendingRemove.has(this._nextEntityId)) {
       this._nextEntityId++;
@@ -531,7 +542,7 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
    * 64자리 결정론적 무결성 해시(SHA-256)를 산출합니다.
    * 멀티플레이어 디싱크(Desync) 실시간 감지 및 리플레이 체크포인트 검증에 활용됩니다.
    */
-  hash(options?: { includePrngState?: boolean }): string {
+  hash(options?: { includePrngState?: boolean; includeEntityIdCounter?: boolean }): string {
     const includePrng = options?.includePrngState ?? true;
 
     const compareCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -608,6 +619,7 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
       entities: entitiesSummary,
       blackboard: bbObj,
       prng,
+      ...(options?.includeEntityIdCounter === false ? {} : { nextEntityId: this._nextEntityId }),
     });
 
     return sha256(canonicalPayload);

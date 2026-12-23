@@ -26,6 +26,8 @@ export interface SerializedWorld {
   entities: SerializedEntity[];
   blackboard?: Record<string, any>;
   prngState?: PRNGState;
+  /** Optional for legacy saves; preserves IDs of previously removed entities. */
+  nextEntityId?: number;
 }
 
 export interface SerializeOptions {
@@ -55,6 +57,7 @@ export class WorldSerializer {
     const serializedEntities: SerializedEntity[] = [];
 
     for (const entity of entities) {
+      if (world.isPendingRemoval(entity.id)) continue;
       if (options?.filterEntity && !options.filterEntity(entity)) {
         continue;
       }
@@ -74,13 +77,15 @@ export class WorldSerializer {
       });
     }
 
-    return {
+    // Detach nested component/blackboard data using the save format's JSON semantics.
+    return JSON.parse(JSON.stringify({
       version: '1.0',
       timestamp: Date.now(),
       entities: serializedEntities,
+      nextEntityId: world.nextEntityId,
       blackboard: world.blackboard ? world.blackboard.toJSON() : undefined,
       prngState: (options?.includePrngState && world.random) ? world.random.exportState() : undefined,
-    };
+    }));
   }
 
   /**
@@ -99,7 +104,7 @@ export class WorldSerializer {
     targetWorld: World<any>,
     options?: DeserializeOptions,
   ): Entity[] {
-    const parsed: SerializedWorld = typeof data === 'string' ? JSON.parse(data) : data;
+    const parsed: SerializedWorld = typeof data === 'string' ? JSON.parse(data) : JSON.parse(JSON.stringify(data));
 
     if (options?.clearWorld) {
       targetWorld.clearEntities();
@@ -131,6 +136,11 @@ export class WorldSerializer {
       createdEntities.push(entity);
     }
 
+    if (parsed.nextEntityId !== undefined) {
+      targetWorld.restoreNextEntityId(options?.clearWorld
+        ? parsed.nextEntityId
+        : Math.max(targetWorld.nextEntityId, parsed.nextEntityId));
+    }
     return createdEntities;
   }
 }

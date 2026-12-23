@@ -75,3 +75,11 @@ defaultComponentRegistry.register(
 `defaultComponentRegistry`에는 `IdentityComponent`, `PositionComponent`, `StatsComponent`, `ExtendedStatsComponent`, `BarrierComponent`, `InventoryComponent`(`maxWeight` 포함), `EquipmentComponent`, `ProgressionComponent`, `TurnComponent`, `ClassComponent`, `LootComponent`, `FSMComponent`, `QuestsComponent`, `HierarchyComponent`, `StatusEffectsComponent`, `StatModsComponent`, `SkillsComponent`, `ItemDefComponent`가 기본 등록되어 있습니다.
 
 HMAC 무결성 서명 및 버전 마이그레이션이 필요한 경우 `SaveManager.serialize(world, secretKey, version, options)` / `SaveManager.deserialize(payload, world, secretKey, options)`를 사용하세요.
+
+## Deterministic rollback compatibility (1.2.0)
+
+Serialized worlds and deltas now carry an optional `nextEntityId` allocator watermark. Loading older signed saves still verifies their original bytes and derives the next ID from the highest surviving entity. IDs of previously deleted entities cannot be recovered from legacy saves. New world hashes include the allocator; `world.hash({ includeEntityIdCounter: false })` computes the legacy hash when interoperating with older checkpoints. Use matching engine versions for authoritative multiplayer hash comparisons.
+
+Snapshots store detached JSON data and return detached copies from accessors; mutating live data, a restored world, or a captured snapshot copy cannot change the historical entry. Snapshot content must be JSON-serializable.
+
+Replay records include optional actor context and a hash schema marker. Older recordings without the marker verify using legacy hashes; missing actor context in old records cannot be reconstructed. Fixed-step replay advances a fixed simulation tick independent of frame time scaling, matching live fixed-step execution.

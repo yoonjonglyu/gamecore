@@ -177,11 +177,12 @@ describe('v1.1.4 Audit Remediation Regression Suite', () => {
       expect(e1.get(QuestsComponent)!.getQuest('q1')?.startedAt).toBeUndefined();
       expect(w1.hash()).toBe(w2.hash());
 
-      // Pending removal excluded immediately from hash
+      // Pending removals are excluded from entity state, but the allocator watermark matters
       const extra1 = w1.createEntityWithId(2);
       extra1.add(new StatsComponent());
       w1.removeEntity(extra1.id);
-      expect(w1.hash()).toBe(w2.hash());
+      expect(w1.hash({ includeEntityIdCounter: false })).toBe(w2.hash({ includeEntityIdCounter: false }));
+      expect(w1.hash()).not.toBe(w2.hash());
     });
 
     it('InventoryComponent uses deterministic monotonic slot IDs and atomic capacity checks', () => {
