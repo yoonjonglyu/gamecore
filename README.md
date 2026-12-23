@@ -100,6 +100,9 @@ Traditional game logic is often entangled with rendering engines (Three.js, Pixi
 ## 🚀 Quick Start (60 Seconds)
 
 ### 1. Installation
+
+Node.js **22.12.0 or newer** is required for Node.js consumers and development. CI verifies Node.js 22 and 24. Browser and other supported non-Node.js environments remain headless.
+
 ```bash
 npm install ryuis-gamecore
 # or

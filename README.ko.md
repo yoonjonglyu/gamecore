@@ -80,6 +80,8 @@
 ## 🚀 빠른 시작 (Quick Start)
 
 ### 1. 패키지 설치
+Node.js 소비 환경 및 개발에는 **Node.js 22.12.0 이상**이 필요합니다. CI는 Node.js 22 및 24에서 검증합니다. 브라우저 등 지원되는 비 Node.js 환경의 헤드리스 구조는 유지됩니다.
+
 ```bash
 npm install ryuis-gamecore
 # 또는

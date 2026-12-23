@@ -18,6 +18,8 @@ Before submitting a Pull Request, please ensure your contribution adheres to our
 
 ## 🛠️ Development Setup
 
+Use Node.js **22.12.0 or newer** and pnpm. CI verifies Node.js 22 and 24.
+
 1. **Fork and Clone**
    ```bash
    git clone https://github.com/<your-username>/gamecore.git

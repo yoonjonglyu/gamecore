@@ -22,7 +22,7 @@ A clear and concise description of what you expected to happen.
 
 **Environment (please complete the following information):**
  - Version: [e.g. 1.1.0]
- - Node/Runtime version: [e.g. Node 20.10, Bun 1.1, Browser]
+ - Node/Runtime version: [e.g. Node 22.12, Bun 1.1, Browser]
  - OS: [e.g. Windows 11, macOS, Linux]
 
 **Additional context**

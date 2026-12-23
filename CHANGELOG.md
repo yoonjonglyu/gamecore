@@ -19,7 +19,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Persist the entity-ID allocator across save/load, rollback and delta synchronization; include it in deterministic hashes. Legacy save data still loads using the highest remaining ID.
 - Isolate JSON snapshots from live nested component/blackboard objects and from public snapshot accessor mutation.
 - Preserve command actor IDs in replay records and replay fixed ticks without applying frame time scale twice. Legacy checkpoints retain their original hash schema.
-- Run development CI on Node 22/24 (Vitest 5 requirement) and smoke-test the built runtime on Node 20.12.
+- Raise minimum Node.js runtime to `>=22.12.0` (Node 20 is no longer supported); typecheck, test, build and smoke-test on Node 22/24 in CI.
 
 - **Per-World Deterministic Entity IDs**: Moved automatic entity ID allocation into `World._nextEntityId` (synced in `createEntityWithId`), eliminating cross-world static ID leakage so parallel worlds, replays, and server/client simulations start with identical deterministic IDs.
 
