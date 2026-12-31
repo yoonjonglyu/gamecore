@@ -9,7 +9,7 @@ description: >-
   and audio/VFX cue protocols), or integrating with React/Canvas/Node.js/Godot/Wasm.
 ---
 
-# GameCore Framework Skill (v1.2.0)
+# GameCore Framework Skill (v1.3.0)
 
 This skill guides the design, implementation, and extension of games built on the **GameCore** framework (`ryuis-gamecore` package).
 

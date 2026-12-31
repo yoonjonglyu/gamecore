@@ -5,7 +5,7 @@
  * 기존 World / GameWorldManager API와 독립적으로 공존하며 0-Dependency 순수 TS로 동작한다.
  */
 
-import { World } from '../core/World';
+import { World, type ComponentSerializerLookup } from '../core/World';
 import { Entity } from '../core/Entity';
 import { EventBus, EventMap } from '../core/EventBus';
 import { System } from '../core/System';
@@ -17,6 +17,7 @@ import type { SerializedWorld, SerializeOptions, DeserializeOptions } from '../s
  * SimulationSession이 WorldSerializer/ComponentRegistry에 직접 정적 의존하지 않도록 분리한 최소 직렬화기 인터페이스.
  */
 export interface SessionWorldSerializer {
+  readonly registry?: ComponentSerializerLookup;
   serialize(world: World<any>, options?: SerializeOptions): SerializedWorld;
   deserialize(data: SerializedWorld | string, targetWorld: World<any>, options?: DeserializeOptions): Entity[];
 }
@@ -67,6 +68,7 @@ import {
   Json,
   CanonicalLimits,
   canonicalizeJson,
+  canonicalStringify,
   parseCanonicalJson,
   canonicalHash,
   compareCodePoint,
@@ -207,10 +209,13 @@ export interface SessionState {
   tasks: DeterministicTask[];
   rng: RngStreamsSnapshot;
   systems: Record<string, Json>;
+  disabledSystems: string[];
+  nextInternalSeq: number;
   internalInputs: Input<ActionPayloadMap>[];
 }
 
 export interface HostResumeState {
+  roundingErrorUs?: number;
   remainderUs: number;
   paused: boolean;
   speed: number;
@@ -294,6 +299,11 @@ export interface SimulationSessionOptions<
   limits?: CanonicalLimits;
 }
 
+function validActor(actor: unknown): actor is string {
+  return typeof actor === 'string' && actor.trim().length > 0 &&
+    !['__proto__', 'constructor', 'prototype'].includes(actor);
+}
+
 function compareInputs(a: Input<ActionPayloadMap>, b: Input<ActionPayloadMap>): number {
   if (a.tick !== b.tick) return a.tick - b.tick;
   const actorCmp = compareCodePoint(a.actor, b.actor);
@@ -354,6 +364,8 @@ export class SimulationSession<
   private _tick = 0;
   private _generation = 0;
   private _remainderUs = 0;
+  private _roundingErrorUs = 0;
+  private _busy = false;
   private _paused = false;
   private _speed = 1;
   private _faulted = false;
@@ -371,8 +383,13 @@ export class SimulationSession<
         ? { mode: 'realtime', stepUs: options.clock.stepUs }
         : { mode: 'turn' };
 
+    Object.freeze(this.clock);
+    if (typeof options.seed !== 'string' && !Number.isFinite(options.seed)) throw new Error('Explicit seed required');
     this._serializer = options.serializer ?? SimulationSession._defaultWorldSerializer ?? fallbackWorldSerializer;
-    this._limits = options.limits;
+    this._limits = Object.freeze({ ...options.limits });
+    if (options.systems && new Set(options.systems.map(entry => entry.system)).size !== options.systems.length) {
+      throw new Error('Each system instance must be registered once');
+    }
     this._maxStepsPerFrame =
       Number.isInteger(options.maxStepsPerFrame) && options.maxStepsPerFrame! >= 1
         ? options.maxStepsPerFrame!
@@ -394,7 +411,11 @@ export class SimulationSession<
     // 1. 시스템 의존 그래프 정적 컴파일
     const entries = options.systems ?? [];
     const compiled = compileSystemGraph(
-      entries.map((e) => e.spec),
+      entries.map(({ spec }) => Object.freeze({
+        ...spec, state: typeof spec.state === 'object' ? Object.freeze({ ...spec.state }) : spec.state,
+        requires: Object.freeze([...spec.requires]), after: Object.freeze([...spec.after]),
+        reads: Object.freeze([...spec.reads]), writes: Object.freeze([...spec.writes]),
+      })),
       options.services ?? [],
     );
     if (!compiled.ok) {
@@ -403,7 +424,11 @@ export class SimulationSession<
       (err as any).path = compiled.path;
       throw err;
     }
-    this.graph = compiled.graph;
+    for (const phase of PHASE_ORDER) Object.freeze(compiled.graph.byPhase[phase]);
+    Object.freeze(compiled.graph.byPhase);
+    Object.freeze(compiled.graph.ordered);
+    Object.freeze(compiled.graph.orderIds);
+    this.graph = Object.freeze(compiled.graph);
 
     // 코덱 선언 검증
     for (const entry of entries) {
@@ -423,6 +448,7 @@ export class SimulationSession<
     this.world = new World<Events>({
       bus: options.bus ?? new EventBus<Events>(),
       random: this.rng.stream('default'),
+      componentRegistry: this._serializer.registry,
     });
 
     // 시스템 초기화 (컴파일된 순서대로 bus 주입)
@@ -456,6 +482,14 @@ export class SimulationSession<
 
     // 4. 명세 ID 계산 (시계, 스키마 버전, 콘텐츠 요약, 시스템 순서, 코덱 ID)
     const manifestBasis = {
+      runtime: 'session-2',
+      rootSeed: this.rng.rootSeed,
+      commands: [...this._commands.keys()].sort(compareCodePoint),
+      handlers: this._tasks.handlerNames().sort(compareCodePoint),
+      streams: this.rng.streamNames(),
+      maxTasksPerTick: this._tasks.maxTasksPerTick,
+      maxFutureTicks: this._maxFutureTicks,
+      maxReceiptsPerActor: this._maxReceiptsPerActor,
       schemaVersion: options.schemaVersion ?? '1.0',
       contentDigest: options.contentDigest ?? '',
       clock: this.clock,
@@ -604,12 +638,12 @@ export class SimulationSession<
     }
 
     const actor = (input as any).actor;
-    if (typeof actor !== 'string' || actor.trim().length === 0) {
+    if (!validActor(actor)) {
       return {
         ok: false,
         code: 'invalid_input',
         path: '$.actor',
-        message: 'Input.actor must be a non-empty string',
+        message: 'Input.actor must be a non-empty, non-reserved key',
       };
     }
 
@@ -822,7 +856,13 @@ export class SimulationSession<
     }
 
     // 경과 시간 정수 마이크로초 변환 + 배속 1회 적용 + 프레임 상한 클램프
-    const scaledUs = Math.round(frameDeltaMs * 1000 * this._speed);
+    if (this._busy) return { ok: false, code: 'system_error', message: 'Reentrant advance' };
+    const exactUs = frameDeltaMs * 1000 * this._speed + this._roundingErrorUs;
+    const scaledUs = Math.round(exactUs);
+    if (!Number.isSafeInteger(scaledUs) || !Number.isSafeInteger(this._remainderUs + Math.min(scaledUs, this._maxFrameDeltaUs))) {
+      return { ok: false, code: 'invalid_delta', message: 'Unsafe elapsed time' };
+    }
+    this._roundingErrorUs = exactUs - scaledUs;
     let clampedUs = 0;
     let deltaUs = scaledUs;
     if (deltaUs > this._maxFrameDeltaUs) {
@@ -892,6 +932,7 @@ export class SimulationSession<
    * 모두 포함한 완전 체크포인트를 캡처한다.
    */
   captureCheckpoint(): Checkpoint {
+    if (this._faulted || this._busy) throw new Error('Checkpoint requires a committed session');
     const state = this._buildStateSnapshot();
     const hashRes = canonicalHash(
       {
@@ -922,7 +963,7 @@ export class SimulationSession<
       .sort(compareInputs)
       .map((inp) => JSON.parse(JSON.stringify(inp)) as Input<ActionPayloadMap>);
 
-    return {
+    const cp: Checkpoint = {
       format: 1,
       hashSchema: 1,
       manifestId: this.manifestId,
@@ -934,11 +975,15 @@ export class SimulationSession<
         future,
       },
       hostResume: {
+        roundingErrorUs: this._roundingErrorUs,
         remainderUs: this._remainderUs,
         paused: this._paused,
         speed: this._speed,
       },
     };
+    const encoded = canonicalStringify(cp, this._limits);
+    if (!encoded.ok) throw new Error(encoded.message);
+    return cp;
   }
 
   /**
@@ -946,6 +991,21 @@ export class SimulationSession<
    * 어떤 단계에서든 실패하면 기존 세션 상태, 월드, 리스너를 단 하나도 변경하지 않는다.
    */
   restoreCheckpoint(
+    checkpointOrJson: Checkpoint | string,
+    options?: { restoreHostResume?: boolean },
+  ): SessionResult {
+    if (this._busy) return { ok: false, code: 'invalid_checkpoint', message: 'Restore requires a tick boundary' };
+    this._busy = true;
+    try {
+      return this._restoreCheckpoint(checkpointOrJson, options);
+    } catch (error) {
+      return { ok: false, code: 'invalid_checkpoint', message: String(error) };
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  private _restoreCheckpoint(
     checkpointOrJson: Checkpoint | string,
     options?: { restoreHostResume?: boolean },
   ): SessionResult {
@@ -965,6 +1025,8 @@ export class SimulationSession<
     }
 
     const cp = parsedRes.value as unknown as Checkpoint;
+    const encoded = canonicalStringify(cp, this._limits);
+    if (!encoded.ok) return { ok: false, code: 'invalid_checkpoint', message: encoded.message };
     if (!cp || typeof cp !== 'object' || Array.isArray(cp)) {
       return { ok: false, code: 'invalid_checkpoint', path: '$', message: 'Checkpoint must be an object' };
     }
@@ -1041,7 +1103,14 @@ export class SimulationSession<
     }
 
     // 3. 격리 스테이징: World, Tasks, RNG, System Codecs, Ingress 검증
-    const scratchWorld = new World<Events>({ random: new SeededRandom(0) });
+    const invalid = (message: string): SessionResult => ({ ok: false, code: 'invalid_checkpoint', message });
+    const raw = cp.state.world as unknown as SerializedWorld;
+    if (!Array.isArray(raw?.entities) || !Number.isSafeInteger(raw.nextEntityId) ||
+        raw.entities.some(e => !Number.isSafeInteger(e.id) || e.id < 0 || e.id >= raw.nextEntityId! ||
+          !Array.isArray(e.tags) || e.tags.some(t => typeof t !== 'string') || !Array.isArray(e.components))) {
+      return invalid('Invalid entity or allocator');
+    }
+    const scratchWorld = new World<Events>({ random: new SeededRandom(0), componentRegistry: this._serializer.registry });
     try {
       this._serializer.deserialize(cp.state.world as unknown as SerializedWorld, scratchWorld, {
         clearWorld: true,
@@ -1084,12 +1153,18 @@ export class SimulationSession<
     }
 
     // 시스템 코덱 사전 검증
+    if (!cp.state.rng.default || cp.state.tasks.some(task => task.dueTick <= cp.state.tick)) {
+      return invalid('Missing default stream or expired task');
+    }
+    const disabled = cp.state.disabledSystems;
+    if (!Array.isArray(disabled) || disabled.some((id, index) => !this._systemsById.has(id) ||
+        (index > 0 && compareCodePoint(disabled[index - 1], id) >= 0))) return invalid('Invalid disabled system IDs');
     const systemsState = cp.state.systems;
     if (!systemsState || typeof systemsState !== 'object' || Array.isArray(systemsState)) {
       return { ok: false, code: 'codec_error', path: '$.state.systems', message: 'state.systems must be a record' };
     }
     for (const [sysId, codec] of this._codecsBySystemId.entries()) {
-      if (!(sysId in systemsState)) {
+      if (!Object.prototype.hasOwnProperty.call(systemsState, sysId)) {
         return {
           ok: false,
           code: 'codec_error',
@@ -1098,7 +1173,12 @@ export class SimulationSession<
         };
       }
       if (codec.validateState) {
-        const verdict = codec.validateState(systemsState[sysId]);
+        let verdict: true | string;
+        try {
+          verdict = codec.validateState(JSON.parse(JSON.stringify(systemsState[sysId])));
+        } catch (error) {
+          return { ok: false, code: 'codec_error', message: String(error) };
+        }
         if (verdict !== true) {
           return {
             ok: false,
@@ -1121,7 +1201,8 @@ export class SimulationSession<
       return { ok: false, code: 'invalid_checkpoint', path: '$.ingress.receiptWindow', message: 'Invalid receiptWindow' };
     }
     for (const [actor, rec] of Object.entries(rawWin)) {
-      if (!rec || typeof rec !== 'object' || !Number.isSafeInteger(rec.minSeq) || !Array.isArray(rec.entries)) {
+      if (!rec || typeof rec !== 'object' || !validActor(actor) || !Number.isSafeInteger(rec.minSeq) || rec.minSeq < 0 ||
+          !Array.isArray(rec.entries) || rec.entries.length > this._maxReceiptsPerActor) {
         return {
           ok: false,
           code: 'invalid_checkpoint',
@@ -1131,7 +1212,8 @@ export class SimulationSession<
       }
       const map = new Map<number, string>();
       for (const e of rec.entries) {
-        if (!e || !Number.isSafeInteger(e.seq) || typeof e.digest !== 'string') {
+        if (!e || !Number.isSafeInteger(e.seq) || e.seq < rec.minSeq || map.has(e.seq) ||
+            typeof e.digest !== 'string' || !/^[a-f0-9]{64}$/.test(e.digest)) {
           return {
             ok: false,
             code: 'invalid_checkpoint',
@@ -1153,54 +1235,121 @@ export class SimulationSession<
       };
     }
 
-    // 4. 모든 검증 통과 → 원자적 적용
-    this._serializer.deserialize(cp.state.world as unknown as SerializedWorld, this.world, {
-      clearWorld: true,
-    });
-    this._tasks.importState({
-      nextTaskId: cp.state.nextTaskId,
-      tasks: cp.state.tasks,
-    });
+    const resume = cp.hostResume;
+    if (resume !== undefined && (!resume || !Number.isSafeInteger(resume.remainderUs) || resume.remainderUs < 0 ||
+        !Number.isFinite(resume.speed) || resume.speed < 0 || typeof resume.paused !== 'boolean' ||
+        (resume.roundingErrorUs !== undefined && (!Number.isFinite(resume.roundingErrorUs) ||
+          Math.abs(resume.roundingErrorUs) > 0.5)))) return invalid('Invalid host resume state');
+
+    const validInput = (i: Input) => i && validActor(i.actor) && this._commands.has(i.type) &&
+      Number.isSafeInteger(i.seq) && i.seq >= 0 && Number.isSafeInteger(i.tick) && i.tick > cp.state.tick &&
+      i.payload !== undefined;
+    const externalKeys = new Set<string>();
+    for (const i of cp.ingress.future) {
+      if (!validInput(i) || i.tick - cp.state.tick > this._maxFutureTicks) return invalid('Invalid future input');
+      const key = JSON.stringify([i.actor, i.seq]);
+      const win = stagedReceiptWindow.get(i.actor);
+      const digest = canonicalHash(i, this._limits);
+      // A far-future command can outlive its receipt in a small rolling window.
+      if (externalKeys.has(key) || !win || !digest.ok ||
+          (i.seq >= win.minSeq && win.entries.get(i.seq) !== digest.value)) return invalid('Invalid future receipt');
+      externalKeys.add(key);
+    }
+    const internalSeqs = new Set<number>();
+    const nextSeq = cp.state.nextInternalSeq;
+    if (!Number.isSafeInteger(nextSeq) || nextSeq < 1) return invalid('Invalid internal sequence counter');
+    for (const i of cp.state.internalInputs) {
+      if (!validInput(i) || i.seq < 1 || i.seq >= nextSeq || internalSeqs.has(i.seq)) return invalid('Invalid internal input');
+      internalSeqs.add(i.seq);
+    }
+
+    // Round-trip the staged data before binding any live objects. A matching wire hash
+    // alone cannot detect an unknown component silently skipped by a reader.
+    const tasks = scratchTasks.exportState();
+    const staged = canonicalHash({
+      hashSchema: cp.hashSchema, manifestId: this.manifestId, clock: this.clock,
+      state: {
+        tick: cp.state.tick, world: this._serializeWorld(scratchWorld), ...tasks,
+        rng: scratchRng.exportState(), systems: systemsState, disabledSystems: disabled, nextInternalSeq: nextSeq,
+        internalInputs: [...cp.state.internalInputs].sort(compareInputs),
+      },
+    }, this._limits);
+    if (!staged.ok || staged.value !== cp.stateHash || Object.keys(systemsState).length !== this._codecsBySystemId.size) {
+      return invalid('Checkpoint failed staged round trip');
+    }
+
+    // Codecs such as TurnSystem resolve entity IDs via the existing World reference.
+    // Bind the staged data silently, restoring the original objects on failure.
+    const undo: Array<() => void> = [];
+    const previous = new Map<string, Json>();
+    for (const [id, codec] of this._codecsBySystemId) {
+      const backup = canonicalizeJson(codec.exportState(), this._limits);
+      if (!backup.ok) return { ok: false, code: 'codec_error', message: backup.message };
+      previous.set(id, backup.value);
+    }
+    this.world._swapSnapshot(scratchWorld);
+    try {
+      for (const [id, codec] of this._codecsBySystemId) {
+        undo.push(() => codec.importState(previous.get(id)));
+        codec.importState(JSON.parse(JSON.stringify(systemsState[id])));
+      }
+      for (const [id, codec] of this._codecsBySystemId) {
+        const value = canonicalizeJson(codec.exportState(), this._limits);
+        if (!value.ok || JSON.stringify(value.value) !== JSON.stringify(systemsState[id])) {
+          throw new Error('Lossy codec: ' + id);
+        }
+      }
+    } catch (error) {
+      this.world._swapSnapshot(scratchWorld);
+      for (const rollback of undo.reverse()) {
+        try { rollback(); } catch (failure) {
+          this._faulted = true;
+          this._lastError = 'Codec rollback failed: ' + String(failure);
+        }
+      }
+      return { ok: false, code: 'codec_error', message: String(error) };
+    }
+
+    const disabledSet = new Set(disabled);
+    for (const [id, entry] of this._systemsById) entry.system.enabled = !disabledSet.has(id);
+    this._tasks.importState(tasks);
     this.rng.importState(cp.state.rng);
-    // World.random을 default 스트림 상태로 동기화
-    const defaultPrng = cp.state.rng['default'];
-    if (defaultPrng) {
-      this.world.random.importState(defaultPrng);
-    }
-
-    for (const [sysId, codec] of this._codecsBySystemId.entries()) {
-      codec.importState(JSON.parse(JSON.stringify(systemsState[sysId])) as Json);
-    }
-
     this._tick = cp.state.tick;
     this._receiptWindow = stagedReceiptWindow;
-    this._futureInputs = cp.ingress.future.map((i) => JSON.parse(JSON.stringify(i)) as Input<ActionPayloadMap>);
-    this._internalInputs = cp.state.internalInputs.map(
-      (i) => JSON.parse(JSON.stringify(i)) as Input<ActionPayloadMap>,
-    );
-    this._internalSeq =
-      this._internalInputs.reduce((max, i) => Math.max(max, i.seq), 0) + 1;
-
-    if (options?.restoreHostResume !== false && cp.hostResume) {
-      if (Number.isSafeInteger(cp.hostResume.remainderUs) && cp.hostResume.remainderUs >= 0) {
-        this._remainderUs = cp.hostResume.remainderUs;
-      }
-      if (typeof cp.hostResume.paused === 'boolean') {
-        this._paused = cp.hostResume.paused;
-      }
-      if (Number.isFinite(cp.hostResume.speed) && cp.hostResume.speed >= 0) {
-        this._speed = cp.hostResume.speed;
-      }
+    this._futureInputs = cp.ingress.future;
+    this._internalInputs = cp.state.internalInputs;
+    this._internalSeq = nextSeq;
+    if (options?.restoreHostResume !== false && resume) {
+      this._roundingErrorUs = resume.roundingErrorUs ?? 0;
+      this._remainderUs = resume.remainderUs;
+      this._paused = resume.paused;
+      this._speed = resume.speed;
     }
-
+    scratchWorld.destroy();
+    this.world.scheduler.clear();
     this._faulted = false;
     this._lastError = undefined;
     this._generation += 1;
+    try { this.world.notifyChange({ type: 'snapshot_restored' }); } catch {
+      // Observer failure cannot roll back an already committed restore.
+    }
 
     return { ok: true };
   }
 
   private _executeSingleTick(): SessionResult<SessionStepOutcome> {
+    if (this._busy || this._tick >= Number.MAX_SAFE_INTEGER) {
+      return { ok: false, code: 'system_error', message: 'Reentrant step or exhausted tick counter' };
+    }
+    this._busy = true;
+    try {
+      return this._runTick();
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  private _runTick(): SessionResult<SessionStepOutcome> {
     const nextTick = this._tick + 1;
     const prevTick = this._tick;
 
@@ -1337,7 +1486,11 @@ export class SimulationSession<
       scheduleDelayUs: (delayUs, handler, args = null, options) =>
         this.scheduleDelayUs(delayUs, handler, args, options),
       enqueueInternal: (type, payload, targetTick, internalActor = '__internal__') => {
-        const scheduledTick = targetTick !== undefined ? Math.floor(targetTick) : this._tick + 1;
+        const scheduledTick = targetTick ?? this._tick + 1;
+        if (!Number.isSafeInteger(scheduledTick) || !validActor(internalActor) ||
+            !this._commands.has(type) || this._internalSeq >= Number.MAX_SAFE_INTEGER) {
+          return { ok: false, code: 'invalid_input', message: 'Invalid internal command or sequence' };
+        }
         if (scheduledTick <= this._tick) {
           return {
             ok: false,
@@ -1367,12 +1520,28 @@ export class SimulationSession<
     };
   }
 
-  private _buildStateSnapshot(): SessionState {
-    const serializedWorld = this._serializer.serialize(this.world, { includePrngState: false });
+  private _serializeWorld(world: World<Events>): Json {
+    if (world.scheduler.activeCount) throw new Error('Use session tasks instead of world callbacks');
+    const board = canonicalizeJson(world.blackboard.toRecord(), this._limits);
+    if (!board.ok) throw new Error(board.message);
+    const serializedWorld = this._serializer.serialize(world, { includePrngState: false, strictJson: true });
+    const live = new Set(world.entities.filter(e => !world.isPendingRemoval(e.id)).map(e => e.id));
+    if (!Number.isSafeInteger(world.nextEntityId) || serializedWorld.nextEntityId !== world.nextEntityId ||
+        live.size !== serializedWorld.entities.length) throw new Error('Incomplete world or exhausted entity IDs');
+    for (const e of serializedWorld.entities) {
+      if (!Number.isSafeInteger(e.id) || e.id < 0 || e.id >= world.nextEntityId || !live.delete(e.id)) {
+        throw new Error('Invalid or duplicate entity ID');
+      }
+      if (e.components.length !== world.getEntity(e.id)?.allComponents.length ||
+          new Set(e.components.map(c => c.type)).size !== e.components.length) {
+        throw new Error('Missing component codec for entity ' + e.id + '. Supply a complete session serializer.');
+      }
+    }
     // 비결정론적 wall-clock timestamp를 0으로 고정하여 체크포인트 해시 동일성 보장
     const deterministicWorld: SerializedWorld = {
       ...serializedWorld,
       timestamp: 0,
+      blackboard: board.value as Record<string, Json>,
       entities: [...serializedWorld.entities]
         .sort((a, b) => a.id - b.id)
         .map((e) => ({
@@ -1387,6 +1556,10 @@ export class SimulationSession<
       throw new Error(`[SimulationSession] Failed to canonicalize world: ${canonWorld.message}`);
     }
 
+    return canonWorld.value;
+  }
+
+  private _buildStateSnapshot(): SessionState {
     const taskState = this._tasks.exportState();
     const systems: Record<string, Json> = {};
     for (const sysId of Array.from(this._codecsBySystemId.keys()).sort(compareCodePoint)) {
@@ -1400,11 +1573,13 @@ export class SimulationSession<
 
     return {
       tick: this._tick,
-      world: canonWorld.value,
+      world: this._serializeWorld(this.world),
       nextTaskId: taskState.nextTaskId,
       tasks: taskState.tasks,
       rng: this.rng.exportState(),
       systems,
+      disabledSystems: [...this._systemsById.keys()].filter(id => !this._systemsById.get(id)!.system.enabled).sort(compareCodePoint),
+      nextInternalSeq: this._internalSeq,
       internalInputs: [...this._internalInputs]
         .sort(compareInputs)
         .map((i) => JSON.parse(JSON.stringify(i)) as Input<ActionPayloadMap>),

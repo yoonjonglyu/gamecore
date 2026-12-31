@@ -157,6 +157,8 @@ export type {
   SpatialNeighbor3D,
   SpatialHashGrid3DOptions,
 } from './spatial/SpatialHashGrid3D';
+export { captureRenderSnapshot3D, sampleRenderFrame3D } from './spatial/RenderSnapshot3D';
+export type { RenderPose3D, RenderSnapshot3D, RenderSpace3D, RenderInstance3D } from './spatial/RenderSnapshot3D';
 export { SpatialGridSystem } from './spatial/SpatialGridSystem';
 export type { SpatialGridSystemOptions } from './spatial/SpatialGridSystem';
 

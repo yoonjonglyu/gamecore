@@ -1,5 +1,29 @@
 # GameCore (`ryuis-gamecore`)
 
+## 인터랙티브 샘플 월드
+
+| 01 · Rune Vault | 02 · Authority Lab | 03 · Relay Yard |
+| :---: | :---: | :---: |
+| [![Rune Vault](docs/gamecore-rune-vault.png)](examples/browser-samples/README.ko.md) | [![Authority Lab](docs/gamecore-authority-lab.png)](examples/browser-samples/README.ko.md) | [![Relay Yard](docs/relay-yard.png)](examples/verification-3d/README.ko.md) |
+| 턴제 RPG: ECS, 전투, 장비, 성장, 체크포인트. | 권위 상태: 명령 큐, 델타 동기화, 롤백 및 재실행. | WebGL 2: 공간 투영, 충돌, 카메라, 애니메이션, 결정론적 복원. |
+| [예제 코드](examples/browser-samples/dungeon.mjs) · [로컬 실행](http://127.0.0.1:4174/dungeon) | [예제 코드](examples/browser-samples/arena.mjs) · [로컬 실행](http://127.0.0.1:4174/arena) | [예제 코드](examples/verification-3d/world.mjs) · [로컬 실행](http://127.0.0.1:4174/relay-yard) |
+
+소스 저장소에서는 빌드 후 연동된 샘플 갤러리를 실행합니다.
+
+```sh
+pnpm run build
+pnpm run demo:examples
+```
+
+설치 패키지에서는 다음과 같이 실행합니다.
+```sh
+node node_modules/ryuis-gamecore/examples/browser-samples/serve.mjs
+```
+
+로컬 주소는 서버가 실행 중인 PC에서만 작동하며 GitHub 자체에서 실행되는 링크가 아닙니다. 샘플 3개는 공통 탐색 메뉴로 이동할 수 있고, 렌더러는 선택적인 예제 어댑터로 코어 런타임 의존성이 아닙니다. [01/02 실행 가이드](examples/browser-samples/README.ko.md) · [03 실행 가이드](examples/verification-3d/README.ko.md).
+
+[1.3 프리뷰 검토, 체크포인트 호환성과 3D 어댑터 예제](docs/SESSION_REVIEW.ko.md)
+
 > **Headless, Deterministic, Universal Game Engine & State Framework**  
 > 특정 실행 환경(Web Canvas, React, Node.js 서버, React Native, Godot/Wasm 브릿지 등)에 구애받지 않고 **게임의 상태, 수치 연산, 룰 검증, 시뮬레이션 및 연출 프로토콜**을 완벽히 캡슐화하는 범용 0-Dependency 게임 코어 엔진입니다.
 
@@ -24,7 +48,7 @@
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │ Data Injection & Plugins
 ┌───────────────────────────────────▼────────────────────────────────────┐
-│                        ryuis-gamecore (Engine v1.1)                    │
+│                        ryuis-gamecore (Engine v1.3)                    │
 │                                                                        │
 │  ┌─────────────────────────┐  ┌─────────────────────────────────────┐  │
 │  │   GameWorldManager      │  │   SeededRandom (PCG32 PRNG)         │  │
@@ -258,7 +282,7 @@ console.log(verify.completed, verify.desynced); // true, false
 
 ---
 
-## 🚀 선택형 결정론 시뮬레이션 런타임 (v1.3 프리뷰)
+## 🚀 선택형 결정론 시뮬레이션 런타임 (v1.3.0)
 
 전체 아키텍처와 단계별 설계 기준은 [시뮬레이션 런타임 상세 설계](./docs/SIMULATION_DESIGN.ko.md)([English](./docs/SIMULATION_DESIGN.md))를 참고하세요.
 

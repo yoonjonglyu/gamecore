@@ -1,0 +1,20 @@
+*{box-sizing:border-box}body{background:#0a131f;color:#e6f2ff;margin:0;font:15px system-ui,sans-serif}
+main{max-width:1320px;margin:auto;padding:28px 4%}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+label,.pill,b,small{font:600 12px ui-monospace,monospace;letter-spacing:1.6px;text-transform:uppercase;color:#8da9c2}
+.pill,b{color:#67f2c4}h1{font-size:36px;letter-spacing:-1.4px;margin:6px 0}
+header p{margin:5px 0;color:#8da9c2;font-size:13px}header a{font-size:12px;text-decoration:none;color:#91dcdb;margin-left:12px}
+section{display:grid;grid-template-columns:minmax(0,1fr) 246px;border:1px solid #294057;border-radius:16px;overflow:hidden;margin:20px 0}
+.canvas-wrap{position:relative;align-self:center;background:#0a131f}canvas{width:100%;display:block}
+aside{background:#101f30;padding:26px 20px;display:grid;gap:20px;align-content:center}
+output{display:block;font:500 20px ui-monospace,monospace;margin-top:5px;color:#eaf5ff;overflow-wrap:anywhere}
+button{cursor:pointer;color:#dcefff;background:#1c3348;border:1px solid #36546a;border-radius:8px;padding:12px 15px;font-weight:600}
+button.primary{color:#0b2630;background:#68efc5}button:hover{border-color:#67f2c4}button:focus-visible{outline:2px solid #67f2c4;outline-offset:3px}button:disabled{opacity:.42;cursor:default}
+nav{justify-content:flex-start}.key-group{display:flex;gap:5px;flex-wrap:wrap}.key-group button{font-size:17px;padding:7px 13px}
+p{color:#a6bbcf;line-height:1.5}pre{font-size:12px;color:#91dcdb;overflow:auto}#notice{color:#ffbc83;min-height:1.5em}
+.log{border-top:1px solid #294057;margin-top:22px;padding:17px 0;color:#9bb3ca}
+.log ul{list-style:none;margin:9px 0 0;padding:0;display:grid;gap:5px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.log li{font:12px ui-monospace,monospace;line-height:1.5;color:#a0b8cc}.log li::before{content:'› ';color:#67f2c4}
+.badge{padding:5px 8px;border:1px solid #36546a;border-radius:5px}
+@media(max-width:810px){section{grid-template-columns:1fr}aside{grid-template-columns:1fr 1fr}h1{font-size:26px}.log ul{grid-template-columns:1fr}button{padding:10px 12px}}
+
+.sample-nav{border-top:1px solid #294057;margin:16px 0 0;padding-top:12px;justify-content:flex-start}.sample-nav a{color:#a6bbcf;text-decoration:none;border:1px solid #294057;border-radius:8px;padding:8px 12px}.sample-nav a[aria-current=page]{color:#67f2c4;border-color:#67f2c4}.sample-nav a:hover{color:#67f2c4}

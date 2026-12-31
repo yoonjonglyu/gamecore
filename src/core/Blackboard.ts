@@ -103,6 +103,11 @@ export class Blackboard {
     };
   }
 
+  /** @internal Transfer staged data without replaying key-change listeners. */
+  _swapData(other: Blackboard): void {
+    [this._data, other._data] = [other._data, this._data];
+  }
+
   toRecord(): Record<string, any> {
     return Object.fromEntries(this._data.entries());
   }

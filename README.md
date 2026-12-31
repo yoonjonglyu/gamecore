@@ -1,5 +1,29 @@
 # GameCore (`ryuis-gamecore`)
 
+## Interactive sample worlds
+
+| 01 · Rune Vault | 02 · Authority Lab | 03 · Relay Yard |
+| :---: | :---: | :---: |
+| [![Rune Vault](docs/gamecore-rune-vault.png)](examples/browser-samples/README.md) | [![Authority Lab](docs/gamecore-authority-lab.png)](examples/browser-samples/README.md) | [![Relay Yard](docs/relay-yard.png)](examples/verification-3d/README.md) |
+| Turn-based RPG: ECS, combat, equipment, progression, checkpoint continuation. | Authority: command queues, delta sync, rollback and replay. | WebGL 2: spatial projection, collision, camera, animation, deterministic continuation. |
+| [Example source](examples/browser-samples/dungeon.mjs) · [Run locally](http://127.0.0.1:4174/dungeon) | [Example source](examples/browser-samples/arena.mjs) · [Run locally](http://127.0.0.1:4174/arena) | [Example source](examples/verification-3d/world.mjs) · [Run locally](http://127.0.0.1:4174/relay-yard) |
+
+In a source checkout, build and start the linked local gallery:
+
+```sh
+pnpm run build
+pnpm run demo:examples
+```
+
+Or from an installed package:
+```sh
+node node_modules/ryuis-gamecore/examples/browser-samples/serve.mjs
+```
+
+The localhost links work only while the local server is running, not on GitHub itself. All three examples share navigation; their renderers are optional sample adapters, not core runtime dependencies. See [example guides 01/02](examples/browser-samples/README.md) and [03](examples/verification-3d/README.md).
+
+[1.3.0 release review, checkpoint compatibility and 3D adapter example](docs/SESSION_REVIEW.md)
+
 <p align="center">
   <strong>Headless, Deterministic, Universal Game State & Simulation Framework</strong><br>
   A zero-dependency, platform-agnostic ECS engine designed to encapsulate game state, math models, rule validation, combat simulation, and presentation protocols.
@@ -7,7 +31,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/ryuis-gamecore"><img src="https://img.shields.io/npm/v/ryuis-gamecore.svg" alt="npm version" /></a>
-  <a href="https://github.com/yoonjonglyu/gamecore/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache-2.0" /></a>
+  <a href="https://github.com/yoonjonglyu/gamecore/blob/master/LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache-2.0" /></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-Strict-blue.svg" alt="TypeScript Strict" /></a>
   <a href="package.json"><img src="https://img.shields.io/badge/Dependencies-0-brightgreen.svg" alt="Zero Dependencies" /></a>
   <a href="https://github.com/yoonjonglyu/gamecore/actions/workflows/ci.yml"><img src="https://github.com/yoonjonglyu/gamecore/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
@@ -45,7 +69,7 @@ Traditional game logic is often entangled with rendering engines (Three.js, Pixi
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │ Data Injection & System Extensions
 ┌───────────────────────────────────▼────────────────────────────────────┐
-│                        ryuis-gamecore (Engine v1.1)                    │
+│                        ryuis-gamecore (Engine v1.3)                    │
 │                                                                        │
 │  ┌─────────────────────────┐  ┌─────────────────────────────────────┐  │
 │  │   GameWorldManager      │  │   SeededRandom (PCG32 PRNG)         │  │
@@ -257,7 +281,7 @@ Measured on Node `v22.17.1` (`benchmarks/core.bench.ts`, hardware-dependent):
 
 ---
 
-## 🚀 Opt-In Deterministic Simulation Runtime (v1.3 Preview)
+## 🚀 Opt-In Deterministic Simulation Runtime (v1.3.0)
 
 See [Simulation Runtime Design](./docs/SIMULATION_DESIGN.md) ([한국어](./docs/SIMULATION_DESIGN.ko.md)) for the full architecture specification.
 

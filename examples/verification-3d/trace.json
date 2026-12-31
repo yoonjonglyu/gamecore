@@ -1,0 +1,10 @@
+{
+  "ticks": 10000,
+  "cut": 5000,
+  "bytes": 2461,
+  "hits": 1538,
+  "commands": 20000,
+  "final": "423be72d499851ef93dcce5db6f4e5507288ffce53c496a08e68e83cf92abe41",
+  "hashTrace": "61c6cd346f222fd4153d4cb5ec88816fb1da22e153b4f7bdb1c1dc91e13f81b1",
+  "orderTrace": "9f9a19266726d7c271a469cf15160bf0a8a565208133709f58d496d89cc7f99c"
+}

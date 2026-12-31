@@ -1,6 +1,6 @@
 {
   "name": "ryuis-gamecore",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Headless universal game state & simulation core engine. Zero-dependency pure TypeScript. ECS, EventBus, deterministic PRNG, stat pipeline, pluggable combat, spatial hash, dialogue, FOV, behavior tree, gacha, hierarchy & delta-sync.",
   "type": "module",
   "sideEffects": false,
@@ -130,6 +130,8 @@
     "dist",
     "skills",
     "docs",
+    "examples/verification-3d",
+    "examples/browser-samples",
     "plugin.json",
     "LICENSE",
     "README.md",
@@ -140,9 +142,14 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "bench": "tsx benchmarks/core.bench.ts",
+    "demo:3d": "node examples/verification-3d/serve.mjs",
+    "verify:3d": "node examples/verification-3d/verify.mjs",
+    "demo:examples": "node examples/browser-samples/serve.mjs",
+    "verify:examples": "node examples/browser-samples/verify.mjs",
+    "verify:examples:browser": "node examples/browser-samples/browser.mjs",
     "bench:matrix": "tsx benchmarks/simulation_matrix.bench.ts",
     "typecheck": "tsc --noEmit",
-    "smoke": "node scripts/verify-entrypoints.mjs",
+    "smoke": "node scripts/verify-entrypoints.mjs && tsc --ignoreConfig --strict --noEmit --target ES2022 --module NodeNext scripts/check-exports.mts",
     "prepublishOnly": "tsc --noEmit && vitest run && pnpm run build && pnpm run smoke"
   },
   "devDependencies": {

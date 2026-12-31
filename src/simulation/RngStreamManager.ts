@@ -11,6 +11,10 @@ import { compareCodePoint } from '../serialization/CanonicalCodec';
 
 export type RngStreamsSnapshot = Record<string, PRNGState>;
 
+function validWord(value: string): boolean {
+  return /^(0|[1-9][0-9]{0,19})$/.test(value) && BigInt(value) <= 0xffffffffffffffffn;
+}
+
 interface TrackedStream {
   rng: SeededRandom;
   consumptions: number;
@@ -49,6 +53,7 @@ export class RngStreamManager {
    * 등록 순서에 독립적인 이름별 PRNG 스트림을 반환한다.
    */
   stream(name: string): SeededRandom {
+    if (!name || ['__proto__', 'constructor', 'prototype'].includes(name)) throw new Error('Invalid stream name');
     const existing = this._streams.get(name);
     if (existing) return existing.rng;
 
@@ -112,8 +117,8 @@ export class RngStreamManager {
         typeof st !== 'object' ||
         typeof st.state !== 'string' ||
         typeof st.inc !== 'string' ||
-        !/^\d+$/.test(st.state) ||
-        !/^\d+$/.test(st.inc)
+        !name || ['__proto__', 'constructor', 'prototype'].includes(name) ||
+        !validWord(st.state) || !validWord(st.inc) || (BigInt(st.inc) & 1n) !== 1n
       ) {
         return {
           ok: false,

@@ -37,6 +37,7 @@ export interface SpatialHashGrid3DOptions {
 
 function compareNeighbor3D(a: SpatialNeighbor3D, b: SpatialNeighbor3D): number {
   if (a.distanceSq !== b.distanceSq) return a.distanceSq - b.distanceSq;
+  if (a.distance !== b.distance) return a.distance - b.distance;
   return a.id - b.id;
 }
 
@@ -68,6 +69,27 @@ export class SpatialHashGrid3D {
 
   private _cellKey(cx: number, cy: number, cz: number): string {
     return `${cx},${cy},${cz}`;
+  }
+
+  // At unsafe integer magnitudes, incrementing a cell coordinate may never advance.
+  // Scanning the objects also bounds work for sparse, very large queries.
+  private *_candidates(
+    minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number,
+  ): IterableIterator<number> {
+    const count = (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
+    if (![minX, maxX, minY, maxY, minZ, maxZ].every(Number.isSafeInteger) ||
+        count > Math.max(64, this.size)) {
+      yield* this._objects.keys();
+      return;
+    }
+    for (let x = minX; x <= maxX; x++) {
+      for (let y = minY; y <= maxY; y++) {
+        for (let z = minZ; z <= maxZ; z++) {
+          const bucket = this._cells.get(this._cellKey(x, y, z));
+          if (bucket) yield* bucket;
+        }
+      }
+    }
   }
 
   insert(obj: SpatialObject3D): void {
@@ -167,34 +189,19 @@ export class SpatialHashGrid3D {
 
     const results: SpatialNeighbor3D[] = [];
 
-    for (let cx = minCx; cx <= maxCx; cx++) {
-      for (let cy = minCy; cy <= maxCy; cy++) {
-        for (let cz = minCz; cz <= maxCz; cz++) {
-          const bucket = this._cells.get(this._cellKey(cx, cy, cz));
-          if (!bucket) continue;
-          for (const id of bucket) {
-            if (id === excludeId) continue;
-            const obj = this._objects.get(id);
-            if (!obj) continue;
-            const dx = obj.x - x;
-            const dy = obj.y - y;
-            const dz = obj.z - z;
-            const distSq = dx * dx + dy * dy + dz * dz;
-            if (distSq <= rSq) {
-              results.push({
-                id,
-                x: obj.x,
-                y: obj.y,
-                z: obj.z,
-                distanceSq: distSq,
-                distance: Math.sqrt(distSq),
-              });
-            }
-          }
-        }
+    for (const id of this._candidates(minCx, maxCx, minCy, maxCy, minCz, maxCz)) {
+      if (id === excludeId) continue;
+      const obj = this._objects.get(id)!;
+      const dx = obj.x - x;
+      const dy = obj.y - y;
+      const dz = obj.z - z;
+      const distanceSq = dx * dx + dy * dy + dz * dz;
+      const distance = distanceSq === 0 || !Number.isFinite(distanceSq)
+        ? Math.hypot(dx, dy, dz) : Math.sqrt(distanceSq);
+      if (rSq === 0 || !Number.isFinite(rSq) ? distance <= radius : distanceSq <= rSq) {
+        results.push({ id, x: obj.x, y: obj.y, z: obj.z, distanceSq, distance });
       }
     }
-
     results.sort(compareNeighbor3D);
     return results;
   }
@@ -233,27 +240,13 @@ export class SpatialHashGrid3D {
     const maxCz = this._cellCoord(hiZ);
 
     const results: SpatialObject3D[] = [];
-    for (let cx = minCx; cx <= maxCx; cx++) {
-      for (let cy = minCy; cy <= maxCy; cy++) {
-        for (let cz = minCz; cz <= maxCz; cz++) {
-          const bucket = this._cells.get(this._cellKey(cx, cy, cz));
-          if (!bucket) continue;
-          for (const id of bucket) {
-            if (id === excludeId) continue;
-            const obj = this._objects.get(id);
-            if (!obj) continue;
-            if (
-              obj.x >= loX && obj.x <= hiX &&
-              obj.y >= loY && obj.y <= hiY &&
-              obj.z >= loZ && obj.z <= hiZ
-            ) {
-              results.push({ id, x: obj.x, y: obj.y, z: obj.z, radius: obj.radius });
-            }
-          }
-        }
+    for (const id of this._candidates(minCx, maxCx, minCy, maxCy, minCz, maxCz)) {
+      if (id === excludeId) continue;
+      const obj = this._objects.get(id)!;
+      if (obj.x >= loX && obj.x <= hiX && obj.y >= loY && obj.y <= hiY && obj.z >= loZ && obj.z <= hiZ) {
+        results.push({ id, x: obj.x, y: obj.y, z: obj.z, radius: obj.radius });
       }
     }
-
     results.sort((a, b) => a.id - b.id);
     return results;
   }
@@ -270,8 +263,8 @@ export class SpatialHashGrid3D {
   ): SpatialNeighbor3D | undefined {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return undefined;
 
+    if (Number.isNaN(maxRadius) || maxRadius < 0) return undefined;
     if (Number.isFinite(maxRadius)) {
-      if (maxRadius < 0) return undefined;
       return this.queryRadius(x, y, z, maxRadius, excludeId)[0];
     }
 
@@ -282,20 +275,11 @@ export class SpatialHashGrid3D {
       const dy = obj.y - y;
       const dz = obj.z - z;
       const distSq = dx * dx + dy * dy + dz * dz;
-      if (
-        !best ||
-        distSq < best.distanceSq ||
-        (distSq === best.distanceSq && id < best.id)
-      ) {
-        best = {
-          id,
-          x: obj.x,
-          y: obj.y,
-          z: obj.z,
-          distanceSq: distSq,
-          distance: Math.sqrt(distSq),
-        };
-      }
+      const candidate = {
+        id, x: obj.x, y: obj.y, z: obj.z, distanceSq: distSq,
+        distance: distSq === 0 || !Number.isFinite(distSq) ? Math.hypot(dx, dy, dz) : Math.sqrt(distSq),
+      };
+      if (!best || compareNeighbor3D(candidate, best) < 0) best = candidate;
     }
     return best;
   }

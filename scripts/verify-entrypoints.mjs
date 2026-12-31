@@ -5,8 +5,10 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import * as moduleApi from 'node:module';
+import assert from 'node:assert/strict';
 import { resolve, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, '..');
@@ -17,7 +19,7 @@ const nonReactChecks = [
   { subpath: '.', symbols: ['World', 'GameWorldManager', 'SimulationSession', 'SessionPatchLog'] },
   { subpath: './core', symbols: ['World', 'CommandBus', 'FixedStepRunner', 'SimulationSession', 'compileSystemGraph'] },
   { subpath: './combat', symbols: ['CombatSystem', 'StatPipeline', 'TurnSystem', 'CueQueue'] },
-  { subpath: './spatial', symbols: ['SpatialHashGrid', 'SpatialHashGrid3D', 'GridMap', 'FieldOfView', 'HierarchySystem'] },
+  { subpath: './spatial', symbols: ['SpatialHashGrid', 'SpatialHashGrid3D', 'captureRenderSnapshot3D', 'sampleRenderFrame3D', 'GridMap', 'FieldOfView', 'HierarchySystem'] },
   { subpath: './serialization', symbols: ['SnapshotBuffer', 'SaveManager', 'canonicalHash', 'SessionPatchLog'] },
   { subpath: './ai', symbols: ['BehaviorTreeRunner', 'DialogueSession', 'FSMSystem'] },
   { subpath: './data', symbols: ['DataManager', 'DataValidator', 'EntityFactory', 'GachaEngine'] },
@@ -57,13 +59,17 @@ for (const key of allEntryKeys) {
 const esmModules = {};
 const cjsModules = {};
 
+// Node versions with synchronous resolution hooks can enforce optional-peer isolation.
+const blocker = moduleApi.registerHooks?.({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === 'react' || specifier.startsWith('react/')) throw new Error('Unexpected React dependency');
+    return nextResolve(specifier, context);
+  },
+});
 for (const check of nonReactChecks) {
-  const entry = pkg.exports[check.subpath];
-  const esmUrl = pathToFileURL(resolve(rootDir, entry.import.default)).href;
-  const cjsPath = resolve(rootDir, entry.require.default);
-
-  const esmMod = await import(esmUrl);
-  const cjsMod = require(cjsPath);
+  const name = check.subpath === '.' ? pkg.name : pkg.name + check.subpath.slice(1);
+  const esmMod = await import(name);
+  const cjsMod = require(name);
 
   for (const sym of check.symbols) {
     if (!esmMod[sym]) throw new Error(`ESM export '${check.subpath}' missing symbol '${sym}'`);
@@ -75,7 +81,44 @@ for (const check of nonReactChecks) {
 }
 
 // 3. 루트와 하위 진입점 간 핵심 생성자 동일성 검증 (ESM & CJS)
+blocker?.deregister();
+assert(!require.cache[require.resolve('react')], 'React eagerly loaded from non-React entrypoints');
+const reactName = pkg.name + '/react';
+for (const hooks of [await import(reactName), require(reactName)]) {
+  for (const key of ['useWorld', 'useEntity', 'useComponent', 'useWorldEntities']) {
+    assert.equal(typeof hooks[key], 'function', key);
+  }
+}
+
+// Exercise public constructors, component identity and render projection in both formats.
+for (const modules of [esmModules, cjsModules]) {
+  const core = modules['./core'];
+  const spatial = modules['./spatial'];
+  const { WorldSerializer, SessionPatchLog, applySessionPatch } = modules['./serialization'];
+  const { StatsComponent } = modules['./combat'];
+  const defaults = modules['.'].createSimulationSession({ seed: 'root', clock: { mode: 'turn' } });
+  defaults.world.createEntity().add(new StatsComponent({ hp: 3, maxHp: 4 }));
+  assert.equal(defaults.captureCheckpoint().state.world.entities[0].components[0].data.hp, 3);
+  const make = () => core.createSimulationSession({
+    seed: 'smoke', clock: { mode: 'turn' }, serializer: new WorldSerializer(),
+  });
+  const live = make(), replica = make();
+  const log = new SessionPatchLog();
+  log.record(live);
+  live.world.createEntity().add(new StatsComponent({ hp: 3, maxHp: 4 }));
+  assert(live.step().ok);
+  log.record(live);
+  assert(applySessionPatch(replica, log.createPatch(0, 1)).ok);
+  assert.equal(replica.world.getEntity(0).get(modules['.'].StatsComponent).hp, 3);
+  const snap = spatial.captureRenderSnapshot3D(replica, 'demo', () => ({
+    asset: 'unit', revision: '1', position: [1, 2, 3], rotation: [0, 0, 0, 1],
+  }));
+  assert.deepEqual(spatial.sampleRenderFrame3D(undefined, snap, 1)[0].position, [1, 2, 3]);
+}
+
 const identityChecks = [
+  ['./spatial', 'captureRenderSnapshot3D'],
+  ['./spatial', 'sampleRenderFrame3D'],
   ['./core', 'World'],
   ['./core', 'SimulationSession'],
   ['./combat', 'CombatSystem'],
@@ -95,6 +138,7 @@ for (const [subpath, sym] of identityChecks) {
   }
 }
 
+console.log('React isolation:', blocker ? 'resolution blocked for seven non-React imports' : 'cache check only');
 console.log('Entrypoint smoke test passed (8 exports, ESM/CJS, d.ts/d.cts, constructor identity):');
 for (const row of report) {
   console.log(`  ${row.entry.padEnd(16)} ESM: ${String(row.esmBytes).padStart(7)} B | CJS: ${String(row.cjsBytes).padStart(7)} B`);

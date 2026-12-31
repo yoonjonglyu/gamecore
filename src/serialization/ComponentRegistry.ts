@@ -138,16 +138,22 @@ export class ComponentRegistry {
       (c) => ({
         maxSlots: c.maxSlots,
         maxWeight: c.maxWeight,
-        items: c.items,
+        ...c.exportState(),
       }),
       (d) => {
         const inv = new InventoryComponent({
           maxSlots: (d.maxSlots as number) ?? 30,
           maxWeight: d.maxWeight as number | undefined,
         });
-        const items = (d.items as Array<{ defId: string | number; quantity: number }>) ?? [];
-        for (const item of items) {
-          inv.add(item.defId, item.quantity);
+        const items = (d.items as Array<{ slotId?: string; defId: string | number; quantity: number }>) ?? [];
+        if (d.nextSlotId !== undefined) {
+          inv.importState(items, d.nextSlotId as number);
+        } else if (items.length > 0 && items.every(item => typeof item.slotId === 'string' && /^slot_[1-9][0-9]*$/.test(item.slotId))) {
+          // Legacy snapshots included slot IDs but not the allocator watermark.
+          inv.importState(items, Math.max(...items.map(item => Number(item.slotId!.slice(5)))) + 1);
+        } else {
+          // Very old snapshots lacked slot IDs; recover quantities as before.
+          for (const item of items) inv.add(item.defId, item.quantity);
         }
         return inv;
       },

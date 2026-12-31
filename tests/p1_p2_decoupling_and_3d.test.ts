@@ -173,6 +173,7 @@ describe('Section 9 — Multi-Seed 3-Way Parity (Continuous vs Checkpoint vs Pat
       const log = new SessionPatchLog({ sessionId: seed, maxHistoryTicks: 16 });
 
       const cp0 = log.record(continuous);
+      const splitSession = createSim(seed);
       patchedReplica.restoreCheckpoint(cp0);
       log.ackConsumer('replica', 0, cp0.stateHash);
 
@@ -195,7 +196,15 @@ describe('Section 9 — Multi-Seed 3-Way Parity (Continuous vs Checkpoint vs Pat
         });
 
         continuous.step(1);
-        log.record(continuous);
+        const checkpoint = log.record(continuous);
+        if (t === 3) expect(splitSession.restoreCheckpoint(checkpoint).ok).toBe(true);
+        if (t > 3) {
+          expect(splitSession.submit({
+            type: 'tick_act', actor: 'sys', seq: t * 2, tick: t, payload: { seedStep: t },
+          }).ok).toBe(true);
+          expect(splitSession.step().ok).toBe(true);
+          expect(splitSession.computeStateHash()).toBe(continuous.computeStateHash());
+        }
 
         const sync = log.pullSync('replica');
         if (sync?.kind === 'patch') {
@@ -209,14 +218,7 @@ describe('Section 9 — Multi-Seed 3-Way Parity (Continuous vs Checkpoint vs Pat
         expect(patchedReplica.computeStateHash()).toBe(continuous.computeStateHash());
       }
 
-      // Split checkpoint at tick 3 and resume to tick 6
-      const splitSession = createSim(seed);
-      const cp3 = log.pullSync('__new__');
-      expect(cp3?.kind).toBe('checkpoint');
-      if (cp3?.kind === 'checkpoint') {
-        expect(splitSession.restoreCheckpoint(cp3.checkpoint).ok).toBe(true);
-        expect(splitSession.computeStateHash()).toBe(continuous.computeStateHash());
-      }
+      expect(splitSession.tick).toBe(6);
     }
   });
 });

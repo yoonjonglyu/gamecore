@@ -8,7 +8,7 @@ import { compareCodePoint } from '../serialization/CanonicalCodec';
 
 export type Phase = 'decision' | 'resolve' | 'movement' | 'index';
 
-export const PHASE_ORDER: readonly Phase[] = ['decision', 'resolve', 'movement', 'index'] as const;
+export const PHASE_ORDER: readonly Phase[] = Object.freeze(['decision', 'resolve', 'movement', 'index'] as const);
 
 const PHASE_RANK: Readonly<Record<Phase, number>> = {
   decision: 0,
@@ -65,7 +65,7 @@ export function compileSystemGraph(
 
   // 1. ID 유일성 및 단계 유효성 검증
   for (const spec of specs) {
-    if (typeof spec.id !== 'string' || spec.id.trim().length === 0) {
+    if (typeof spec.id !== 'string' || spec.id.trim().length === 0 || ['__proto__', 'constructor', 'prototype'].includes(spec.id)) {
       return {
         ok: false,
         code: 'invalid_id',
@@ -81,7 +81,7 @@ export function compileSystemGraph(
         message: `Duplicate system ID '${spec.id}'`,
       };
     }
-    if (!(spec.phase in PHASE_RANK)) {
+    if (!Object.prototype.hasOwnProperty.call(PHASE_RANK, spec.phase)) {
       return {
         ok: false,
         code: 'invalid_phase',

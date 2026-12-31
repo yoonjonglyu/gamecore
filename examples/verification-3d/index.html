@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relay Yard | RyuisGameCore</title>
+<style>
+*{box-sizing:border-box}body{background:#0a131f;color:#e6f2ff;margin:0;font:15px system-ui,sans-serif}
+main{max-width:1320px;margin:auto;padding:28px 4%}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+label,.pill,b,small{font:600 12px ui-monospace,monospace;letter-spacing:1.6px;text-transform:uppercase;color:#8da9c2}
+.pill,b{color:#67f2c4}h1{font-size:36px;letter-spacing:-1.4px;margin:6px 0}
+section{display:grid;grid-template-columns:minmax(0,1fr) 246px;border:1px solid #294057;border-radius:16px;overflow:hidden;margin:20px 0}
+canvas{width:100%;align-self:center}aside{background:#101f30;padding:26px 20px;display:grid;gap:18px;align-content:center}
+output{display:block;font:500 20px ui-monospace,monospace;margin-top:5px;color:#eaf5ff}
+button{cursor:pointer;color:#dcefff;background:#1c3348;border:1px solid #36546a;border-radius:8px;padding:11px 16px;font-weight:600}
+button:first-child{color:#0b2630;background:#68efc5}button:hover{border-color:#67f2c4}button:disabled{opacity:.5}
+p{color:#a6bbcf;line-height:1.5}pre{font-size:12px;color:#91dcdb;overflow:auto}#notice{color:#ffbc83}
+@media(max-width:810px){section{grid-template-columns:1fr}aside{grid-template-columns:1fr 1fr}h1{font-size:26px}}
+.sample-nav{border-top:1px solid #294057;margin:16px 0 0;padding-top:12px;justify-content:flex-start}.sample-nav a{color:#a6bbcf;text-decoration:none;border:1px solid #294057;border-radius:8px;padding:8px 12px}.sample-nav a[aria-current=page]{color:#67f2c4;border-color:#67f2c4}.sample-nav a:hover{color:#67f2c4}
+</style>
+<main>
+<header><div><b>RyuisGameCore &nbsp; / &nbsp; 03</b><h1>Relay Yard</h1></div><div class="pill" id="mode">Loading scene</div></header><nav class="sample-nav" aria-label="GameCore samples"><a href="/dungeon" >01 Rune Vault</a><a href="/arena" >02 Authority Lab</a><a href="/relay-yard" aria-current="page">03 Relay Yard</a></nav>
+<section>
+<canvas width="960" height="600" aria-label="3D courier and five obstacles"></canvas>
+<aside>
+<div><label>Simulation tick</label><output id="tick"></output></div>
+<div><label>Position X / Z (m)</label><output id="pos"></output></div>
+<div><label>Clip / phase</label><output id="clip"></output></div>
+<div><label>Blocked moves</label><output id="hits"></output></div>
+<div><label>State hash</label><output id="hash"></output></div>
+<div><label>Camera</label><output id="camera"></output></div>
+</aside></section>
+<nav>
+<button id="play">Pause</button><button id="step">Step</button><button id="save">Save</button><button id="load">Resume save</button><button id="view">Camera</button><button id="reset">Reset</button><button id="test">Verify 10k</button><button id="bench">Profile</button>
+</nav>
+<p>W A S D or arrow keys to steer &nbsp; / &nbsp; Space to pause &nbsp; / &nbsp; Reset for scripted motion<br>
+<span id="notice">20 Hz simulation &middot; WebGL 2 &middot; Session-local save</span></p>
+<pre id="report"></pre></main>
+<script type="importmap">{"imports":{"ryuis-gamecore":"/dist/index.js"}}</script>
+<script type="module">import('./app.mjs').catch(error=>{document.getElementById('notice').textContent=String(error);console.error(error)})</script>
+</html>

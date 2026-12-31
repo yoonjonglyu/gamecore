@@ -7,7 +7,6 @@
 import { Entity } from '../core/Entity';
 import { World } from '../core/World';
 import { EventMap } from '../core/EventBus';
-import { defaultComponentRegistry } from '../serialization/ComponentRegistry';
 
 export interface EntityInspection {
   id: number;
@@ -92,7 +91,7 @@ export class WorldInspector<Events extends EventMap = Record<string, any>> {
     );
 
     for (const comp of sortedComps) {
-      const serialized = defaultComponentRegistry.serializeComponent(comp);
+      const serialized = World.serializerFor(entity.world)?.serializeComponent(comp);
       if (serialized) {
         components[serialized.type] = safeSnapshotValue(serialized.data);
       } else {

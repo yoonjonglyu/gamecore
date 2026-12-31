@@ -73,6 +73,33 @@ export class InventoryComponent extends Component {
   get items(): ItemEntry[] {
     return this._slots.map((s) => ({ ...s }));
   }
+  /** Exact slot identity and allocator watermark for deterministic checkpoints. */
+  exportState(): { items: ItemEntry[]; nextSlotId: number } {
+    return { items: this.items, nextSlotId: this._nextSlotId };
+  }
+
+  /** Restore validated exact slots, including disjoint stacks for the same item. */
+  importState(items: readonly ItemEntry[], nextSlotId: number): void {
+    if (!Array.isArray(items) || items.length > this.maxSlots ||
+        !Number.isSafeInteger(nextSlotId) || nextSlotId < 1) {
+      throw new Error('Invalid inventory checkpoint');
+    }
+    const ids = new Set<string>();
+    const slots: ItemEntry[] = [];
+    for (const item of items) {
+      const match = typeof item?.slotId === 'string' ? /^slot_([1-9][0-9]*)$/.exec(item.slotId) : null;
+      const id = match ? Number(match[1]) : NaN;
+      if (!Number.isSafeInteger(id) || id >= nextSlotId || ids.has(item.slotId!) ||
+          !(typeof item.defId === 'string' || (typeof item.defId === 'number' && Number.isFinite(item.defId))) ||
+          !Number.isFinite(item.quantity) || item.quantity <= 0) {
+        throw new Error('Invalid inventory slot checkpoint');
+      }
+      ids.add(item.slotId!);
+      slots.push({ slotId: item.slotId, defId: item.defId, quantity: item.quantity });
+    }
+    this._slots = slots;
+    this._nextSlotId = nextSlotId;
+  }
 
   /**
    * 메타데이터 조회를 바탕으로 현재 총 적재 무게를 계산합니다.

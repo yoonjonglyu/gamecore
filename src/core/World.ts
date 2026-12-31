@@ -69,6 +69,11 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
     World._defaultSerializerRegistry = registry;
   }
 
+  /** Resolve the same component codecs for inspection and hashing. */
+  static serializerFor(world?: World<any>): ComponentSerializerLookup | undefined {
+    return world?._componentRegistry ?? World._defaultSerializerRegistry;
+  }
+
   private _entities: Map<number, Entity> = new Map();
   private _nextEntityId: number = 0;
   private _systems: System<Events>[] = [];
@@ -534,9 +539,21 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
     }
   }
 
-  /**
-   * 예약된 지연 엔티티 삭제 큐를 즉시 플러시(정리)합니다.
-   */
+  /** @internal Reversible, silent data exchange for session restore. Services stay bound. */
+  _swapSnapshot(other: World<Events>): void {
+    if (this._isBatching || other._isBatching) throw new Error('Cannot restore during batchUpdates');
+    [this._entities, other._entities] = [other._entities, this._entities];
+    [this._pendingRemove, other._pendingRemove] = [other._pendingRemove, this._pendingRemove];
+    [this._nextEntityId, other._nextEntityId] = [other._nextEntityId, this._nextEntityId];
+    this.blackboard._swapData(other.blackboard);
+    for (const world of [this, other]) {
+      for (const entity of world._entities.values()) entity._bindWorld(world);
+      world._queryCache.clear();
+      world._isCacheDirty = true;
+    }
+  }
+
+  /** Immediately flush pending entity removals. */
   flushRemovals(): void {
     this._flushRemovals();
   }
@@ -564,7 +581,7 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
    */
   hash(options?: { includePrngState?: boolean; includeEntityIdCounter?: boolean; registry?: ComponentSerializerLookup }): string {
     const includePrng = options?.includePrngState ?? true;
-    const activeRegistry = options?.registry ?? this._componentRegistry ?? World._defaultSerializerRegistry;
+    const activeRegistry = options?.registry ?? World.serializerFor(this);
 
     const compareCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -648,7 +665,7 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
 }
 
 export interface WorldChangeEvent {
-  type: 'entity_created' | 'entity_removed' | 'entities_cleared' | 'component_changed';
+  type: 'entity_created' | 'entity_removed' | 'entities_cleared' | 'component_changed' | 'snapshot_restored';
   entity?: Entity;
 }
 

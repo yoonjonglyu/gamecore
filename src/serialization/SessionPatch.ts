@@ -187,7 +187,7 @@ export function computePatchOps(baseState: SessionState, targetState: SessionSta
   const nextBoard = (targetWorld.blackboard ?? {}) as Record<string, Json>;
 
   const deletedBoardKeys = Object.keys(prevBoard)
-    .filter((k) => !(k in nextBoard))
+    .filter((k) => !Object.prototype.hasOwnProperty.call(nextBoard, k))
     .sort(compareCodePoint);
   for (const k of deletedBoardKeys) {
     ops.push({ op: 'boardDelete', key: k });
@@ -195,7 +195,7 @@ export function computePatchOps(baseState: SessionState, targetState: SessionSta
 
   const nextBoardKeys = Object.keys(nextBoard).sort(compareCodePoint);
   for (const k of nextBoardKeys) {
-    if (!(k in prevBoard) || JSON.stringify(prevBoard[k]) !== JSON.stringify(nextBoard[k])) {
+    if (!Object.prototype.hasOwnProperty.call(prevBoard, k) || JSON.stringify(prevBoard[k]) !== JSON.stringify(nextBoard[k])) {
       ops.push({
         op: 'boardSet',
         key: k,
@@ -252,7 +252,8 @@ export class SessionPatchLog {
   record(session: SimulationSession<any, any>): Checkpoint {
     const checkpoint = session.captureCheckpoint();
     const serialized = canonicalStringify(checkpoint, this._limits);
-    const byteSize = serialized.ok ? utf8ByteLength(serialized.value) : 0;
+    if (!serialized.ok) throw new Error(serialized.message);
+    const byteSize = utf8ByteLength(serialized.value);
 
     // 롤백 등으로 이전 틱으로 되돌아간 경우 이후 이력 정리
     for (const t of Array.from(this._history.keys())) {
@@ -274,7 +275,7 @@ export class SessionPatchLog {
     this._latestTick = checkpoint.state.tick;
 
     this._enforceRetention();
-    return checkpoint;
+    return JSON.parse(serialized.value) as Checkpoint;
   }
 
   /**
@@ -314,6 +315,8 @@ export class SessionPatchLog {
     const tail: PatchTail = {
       tick: target.state.tick,
       nextTaskId: target.state.nextTaskId,
+      nextInternalSeq: target.state.nextInternalSeq,
+      disabledSystems: [...target.state.disabledSystems],
       tasks: JSON.parse(JSON.stringify(target.state.tasks)),
       rng: JSON.parse(JSON.stringify(target.state.rng)),
       systems: JSON.parse(JSON.stringify(target.state.systems)),
@@ -389,7 +392,7 @@ export class SessionPatchLog {
 
     // 패치 직렬화 크기가 전체 체크포인트 이상이면 전체 체크포인트로 전환
     const patchStr = canonicalStringify(patch, this._limits);
-    if (patchStr.ok && utf8ByteLength(patchStr.value) >= latest.byteSize) {
+    if (!patchStr.ok || utf8ByteLength(patchStr.value) >= latest.byteSize) {
       return {
         kind: 'checkpoint',
         checkpoint: JSON.parse(JSON.stringify(latest.checkpoint)) as Checkpoint,
@@ -427,7 +430,21 @@ export function applySessionPatch(
   patch: SessionPatch,
   options?: { expectedSessionId?: string; limits?: CanonicalLimits },
 ): ApplyPatchResult {
-  if (!patch || typeof patch !== 'object') {
+  try {
+    const encoded = canonicalStringify(patch, options?.limits);
+    if (!encoded.ok) return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: encoded.message };
+    return applyValidatedPatch(session, JSON.parse(encoded.value), options);
+  } catch (error) {
+    return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: String(error) };
+  }
+}
+
+function applyValidatedPatch(
+  session: SimulationSession<any, any>,
+  patch: SessionPatch,
+  options?: { expectedSessionId?: string; limits?: CanonicalLimits },
+): ApplyPatchResult {
+  if (!patch || typeof patch !== 'object' || typeof patch.session !== 'string') {
     return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: 'Patch must be an object' };
   }
 
@@ -490,7 +507,10 @@ export function applySessionPatch(
     };
   }
 
-  if (!Array.isArray(patch.ops) || !patch.tail || typeof patch.tail !== 'object') {
+  if (!Array.isArray(patch.ops) || !patch.tail || patch.tail.tick !== patch.tick ||
+      !Number.isSafeInteger(patch.tail.nextEntityId) || patch.tail.nextEntityId < session.world.nextEntityId ||
+      !Array.isArray(patch.tail.tasks) || !Array.isArray(patch.tail.internalInputs) ||
+      !patch.tail.rng || !patch.tail.systems) {
     return {
       ok: false,
       code: 'invalid_patch',
@@ -512,6 +532,16 @@ export function applySessionPatch(
       return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: 'Invalid patch op entry' };
     }
 
+    if (op.op === 'boardSet' || op.op === 'boardDelete') {
+      if (['__proto__', 'constructor', 'prototype'].includes(op.key)) {
+        return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: 'Reserved board key' };
+      }
+    } else {
+      const key = op.op === 'put' || op.op === 'drop' ? op.key.split(':', 1)[0] : op.key;
+      if (!Number.isSafeInteger(Number(key)) || Number(key) < 0 || String(Number(key)) !== key) {
+        return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: 'Invalid entity key' };
+      }
+    }
     if (op.op === 'remove') {
       const id = Number(op.key);
       if (!entityMap.has(id)) {
@@ -534,7 +564,8 @@ export function applySessionPatch(
         };
       }
       const ent = op.value as unknown as SerializedEntity;
-      if (!ent || typeof ent !== 'object' || ent.id !== id || !Array.isArray(ent.tags) || !Array.isArray(ent.components)) {
+      if (!ent || typeof ent !== 'object' || ent.id !== id || !Array.isArray(ent.tags) || ent.tags.some(t => typeof t !== 'string') ||
+          !Array.isArray(ent.components) || ent.components.some(c => !c || typeof c.type !== 'string' || !c.type || !c.data || typeof c.data !== 'object' || Array.isArray(c.data))) {
         return {
           ok: false,
           code: 'invalid_patch',
@@ -554,7 +585,7 @@ export function applySessionPatch(
           message: `Cannot update tags on missing entity ${op.key}`,
         };
       }
-      if (!Array.isArray(op.value) || !op.value.every((t) => typeof t === 'string')) {
+      if (!Array.isArray(op.value) || !op.value.every((t: unknown) => typeof t === 'string')) {
         return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: `Invalid tags payload for entity ${op.key}` };
       }
       ent.tags = [...(op.value as string[])].sort(compareCodePoint);
@@ -573,6 +604,9 @@ export function applySessionPatch(
           needsCheckpoint: true,
           message: `Cannot put component '${compType}' on missing entity ${id}`,
         };
+      }
+      if (!compType || !op.value || typeof op.value !== 'object' || Array.isArray(op.value)) {
+        return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: 'Invalid component payload' };
       }
       const compData = JSON.parse(JSON.stringify(op.value)) as Record<string, unknown>;
       const existingIdx = ent.components.findIndex((c) => c.type === compType);
@@ -653,6 +687,8 @@ export function applySessionPatch(
     tick: patch.tail.tick,
     world: canonWorld.value,
     nextTaskId: patch.tail.nextTaskId,
+    nextInternalSeq: patch.tail.nextInternalSeq,
+    disabledSystems: patch.tail.disabledSystems,
     tasks: JSON.parse(JSON.stringify(patch.tail.tasks)),
     rng: JSON.parse(JSON.stringify(patch.tail.rng)),
     systems: JSON.parse(JSON.stringify(patch.tail.systems)),
@@ -688,7 +724,10 @@ export function applySessionPatch(
     clock: session.clock,
     state: nextState,
     stateHash: hashRes.value,
-    ingress: currentCp.ingress,
+    ingress: {
+      receiptWindow: currentCp.ingress.receiptWindow,
+      future: currentCp.ingress.future.filter(input => input.tick > patch.tick),
+    },
     hostResume: currentCp.hostResume,
   };
 

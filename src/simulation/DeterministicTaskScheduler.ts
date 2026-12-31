@@ -61,6 +61,10 @@ export class DeterministicTaskScheduler {
     this._limits = options?.limits;
   }
 
+  get maxTasksPerTick(): number {
+    return this._maxTasksPerTick;
+  }
+
   get nextTaskId(): number {
     return this._nextTaskId;
   }
@@ -166,6 +170,9 @@ export class DeterministicTaskScheduler {
 
     // 지연 0 작업도 다음 틱부터 실행
     const effectiveDelay = Math.max(1, delayTicks);
+    if (!Number.isSafeInteger(currentTick + effectiveDelay) || this._nextTaskId >= Number.MAX_SAFE_INTEGER) {
+      return { ok: false, code: 'invalid_delay', path: '$.delayTicks', message: 'Unsafe due tick or exhausted task IDs' };
+    }
     const id = this._nextTaskId++;
     const task: DeterministicTask = {
       id,
@@ -177,7 +184,7 @@ export class DeterministicTaskScheduler {
     };
 
     this._tasks.set(id, task);
-    return { ok: true, value: task };
+    return { ok: true, value: JSON.parse(JSON.stringify(task)) };
   }
 
   /**
@@ -264,11 +271,14 @@ export class DeterministicTaskScheduler {
       if (task.everyTicks !== undefined) {
         const nextRemaining = task.remaining !== undefined ? task.remaining - 1 : undefined;
         if (nextRemaining === undefined || nextRemaining > 0) {
+          if (!Number.isSafeInteger(tick + task.everyTicks)) {
+            return { ok: false, code: 'handler_error', taskId: task.id, message: 'Unsafe repeat tick' };
+          }
           this._tasks.set(task.id, {
             id: task.id,
             dueTick: tick + task.everyTicks,
             handler: task.handler,
-            args: task.args,
+            args: JSON.parse(JSON.stringify(task.args)) as Json,
             everyTicks: task.everyTicks,
             ...(nextRemaining !== undefined ? { remaining: nextRemaining } : {}),
           });

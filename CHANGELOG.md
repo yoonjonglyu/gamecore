@@ -5,6 +5,30 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-31
+
+### Interactive examples 01 and 02
+
+- Package Rune Vault (turn-based RPG) and Authority Lab (local deterministic server/client prediction and replay), with Canvas/DOM presentation and loopback server. No new runtime dependency. All three worlds share local navigation and the README gallery, while the original Relay Yard entry remains available.
+- Preserve exact inventory slot IDs, split stacks and allocator state when serializing worlds. Legacy snapshots infer the next slot ID from surviving IDs, or recover quantities as before when IDs were absent.
+- Verify checkpoint continuation, grid collision, combat, loot, delta and reconciliation through Node and Edge browser controls. [Rune Vault](docs/gamecore-rune-vault.png) / [Authority Lab](docs/gamecore-authority-lab.png) / [Reconciled](docs/gamecore-authority-reconciled.png).
+
+### Relay Yard verification world
+
+- Ship [the maintained 3D example](examples/verification-3d/README.md) ([한국어](examples/verification-3d/README.ko.md)) with a loopback server, original WebGL 2 adapter, deterministic fixture and browser runner. No new runtime dependencies or additional package entrypoints.
+- Node and Edge matched every split-run tick and both trace digests across 10,000 ticks and 20,000 ordered commands. Verified manual movement, contact, camera, clip phase and restored state through browser controls. [Screenshot](docs/relay-yard.png) · [Raw measurements](docs/relay-yard.json).
+- Confirmed all ten example files in npm pack dry-run and repeated the Node, Edge and localhost checks from an offline tarball install. The second 10,000-pose frame median was 652.7 ms, showing substantial variability on this shared host.
+- Fixed the initial clipped view and separated frame pacing from readback. Local median frame intervals were 16.6 / 72.7 / 301.4 ms for 100 / 1,000 / 10,000 poses with one moving actor. Full snapshot projection and tick hashing exceeded the 50 ms budget at both larger scales. See the example for machine, scope and reproduction details.
+
+### 1.3 preview review
+
+- **Checkpoint compatibility** — The session manifest now identifies the `session-2` contract, root seed, stream setup, command/task names and scheduling limits. Older preview checkpoints and patches require a new baseline. The existing 1.2 save and replay formats are separate. See [migration and verification](docs/SESSION_REVIEW.md) and [한국어 검토 기록](docs/SESSION_REVIEW.ko.md).
+- **Deterministic continuation** — Preserve consumed internal sequence IDs, disabled systems and sub-microsecond rounding carry. Freeze phase order, reject reentrant steps, duplicate system instances, unsafe deadlines and opaque callbacks. Copy task arguments across scheduling and recurrence.
+- **Restore safety** — Validate allocator, codec coverage, stream words, task deadlines, host fields, receipts and pending commands. Compare staged data against the canonical target, swap ECS data without intermediate notifications and reverse codec imports on failure. Successful restores signal `snapshot_restored`. Codecs must support reversible imports. A failed tick still requires recovery from a trusted checkpoint.
+- **Patch consistency** — Detach history from callers, reject malformed keys, invalid payloads and conflicting target ticks, carry execution flags and counters, and drop local inputs already covered by the authoritative tick.
+- **3D presentation** — Add `captureRenderSnapshot3D` and `sampleRenderFrame3D` to root and spatial exports. Project detached poses with asset revisions, tick-based clip progress, coordinate conversion and correction-aware interpolation. Bound grid scans for extreme cell ranges. Rendering, asset loading, physics and device tracking remain host responsibilities.
+- **Package checks** — Resolve inspector codecs through World. Exercise all eight package names in ESM and CommonJS, declarations in NodeNext, optional React isolation, constructor identity and checkpoint-to-render integration. Correct the parity test that previously requested the latest state instead of resuming from tick 3.
+
 ### Added
 - **P0 Deterministic Simulation Session (`SimulationSession` / `createSimulationSession`)**: Opt-in fixed-contract simulation runtime implementing the `SIMULATION_DESIGN` P0 specification (`Clock` realtime microsecond accumulator with `clampedUs`/`droppedSteps` reporting vs. strict `turn` mode rejecting `advance()`/`scheduleDelayUs()`, deterministic `(tick, actor, seq)` input sealing with bounded receipt-window deduplication/conflict/expiration checks, `debugStep()`, and complete `Checkpoint` capture + isolated atomic `restoreCheckpoint()`).
 - **Static System Dependency Graph Compiler (`compileSystemGraph`)**: Pre-execution validation of `Phase` (`decision` → `resolve` → `movement` → `index`), unique IDs, `requires`/`after` dependencies, reverse-phase rejection, cycle path diagnostics, and unordered `read-write`/`write-write` resource conflict detection.

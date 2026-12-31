@@ -35,6 +35,8 @@ export interface SerializeOptions {
   filterEntity?: (entity: Entity) => boolean;
   /** 결정론적 PRNG 난수 상태를 포함할지 여부 (기본: false, 선택적 활성화) */
   includePrngState?: boolean;
+  /** Reject non-finite numbers and non-JSON values before legacy JSON coercion. */
+  strictJson?: boolean;
 }
 
 export interface DeserializeOptions {
@@ -78,6 +80,14 @@ export class WorldSerializer {
     }
 
     // Detach nested component/blackboard data using the save format's JSON semantics.
+    const strict = options?.strictJson ? function (this: unknown, key: string, value: unknown) {
+      if ((typeof value === 'number' && !Number.isFinite(value)) || typeof value === 'function' ||
+          typeof value === 'symbol' || value instanceof Map || value instanceof Set ||
+          (Array.isArray(this) && value === undefined)) {
+        throw new Error('Non-JSON value in serialized world at ' + key);
+      }
+      return value;
+    } : undefined;
     return JSON.parse(JSON.stringify({
       version: '1.0',
       timestamp: Date.now(),
@@ -85,7 +95,7 @@ export class WorldSerializer {
       nextEntityId: world.nextEntityId,
       blackboard: world.blackboard ? world.blackboard.toJSON() : undefined,
       prngState: (options?.includePrngState && world.random) ? world.random.exportState() : undefined,
-    }));
+    }, strict));
   }
 
   /**

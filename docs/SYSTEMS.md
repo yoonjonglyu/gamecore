@@ -1,4 +1,4 @@
-# GameCore Built-in Systems Reference (v1.2.0)
+# GameCore Built-in Systems Reference (v1.3.0)
 
 GameCore가 기본 제공하는 핵심 시스템 및 파이프라인의 역할, 처리 흐름, API 명세입니다.
 
