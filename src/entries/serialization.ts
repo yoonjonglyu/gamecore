@@ -34,6 +34,21 @@ export type {
   ReconcileResult,
 } from '../serialization/SnapshotBuffer';
 export { sha256, hmacSha256 } from '../serialization/crypto';
+export {
+  DEFAULT_CANONICAL_LIMITS,
+  compareCodePoint,
+  utf8ByteLength,
+  canonicalizeJson,
+  parseCanonicalJson,
+  canonicalStringify,
+  canonicalHash,
+} from '../serialization/CanonicalCodec';
+export type {
+  Json,
+  CodecErrorCode,
+  CodecResult,
+  CanonicalLimits,
+} from '../serialization/CanonicalCodec';
 export { ReplayRecorder } from '../replay/ReplayRecorder';
 export type { ReplayRecorderOptions } from '../replay/ReplayRecorder';
 export { ReplayPlayer } from '../replay/ReplayPlayer';

@@ -80,3 +80,4 @@ export type { AddModRequest, RemoveModRequest } from '../systems/StatModSystem';
 export { EquipmentSystem } from '../systems/EquipmentSystem';
 export type { EquipRequest, UnequipRequest } from '../systems/EquipmentSystem';
 export { TurnSystem } from '../systems/TurnSystem';
+export type { TurnSystemState } from '../systems/TurnSystem';

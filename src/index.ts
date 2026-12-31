@@ -283,6 +283,71 @@ export type {
   AdvanceResult,
   FixedStepRunnerState,
 } from './simulation/FixedStepRunner';
+export {
+  PHASE_ORDER,
+  compileSystemGraph,
+} from './simulation/SystemGraph';
+export type {
+  Phase,
+  SystemStateKind,
+  SystemSpec,
+  GraphCompileErrorCode,
+  CompiledSystemGraph,
+  GraphCompileResult,
+} from './simulation/SystemGraph';
+export { DeterministicTaskScheduler } from './simulation/DeterministicTaskScheduler';
+export type {
+  DeterministicTask,
+  TaskSchedulerState,
+  TaskHandler,
+  TaskScheduleErrorCode,
+  TaskScheduleResult,
+  RunTasksResult,
+} from './simulation/DeterministicTaskScheduler';
+export { RngStreamManager } from './simulation/RngStreamManager';
+export type { RngStreamsSnapshot } from './simulation/RngStreamManager';
+export {
+  SimulationSession,
+  createSimulationSession,
+} from './simulation/SimulationSession';
+export type {
+  Clock,
+  ActionPayloadMap,
+  Input,
+  SystemStateCodec,
+  SessionSystemEntry,
+  CommandContext,
+  SessionCommandValidator,
+  SessionCommandHandler,
+  SessionCommandDef,
+  SessionErrorCode,
+  SessionResult,
+  ReceiptEntry,
+  ActorReceiptState,
+  ReceiptWindowState,
+  SessionState,
+  HostResumeState,
+  Checkpoint,
+  SessionStepOutcome,
+  SessionAdvanceResult,
+  SimulationSessionOptions,
+} from './simulation/SimulationSession';
+export {
+  DEFAULT_CANONICAL_LIMITS,
+  compareCodePoint,
+  utf8ByteLength,
+  canonicalizeJson,
+  parseCanonicalJson,
+  canonicalStringify,
+  canonicalHash,
+} from './serialization/CanonicalCodec';
+export type {
+  Json,
+  CodecErrorCode,
+  CodecResult,
+  CanonicalLimits,
+} from './serialization/CanonicalCodec';
+export type { TurnSystemState } from './systems/TurnSystem';
 
 // ─── Debug & Inspection ───────────────────────
 export { WorldInspector } from './debug/WorldInspector';

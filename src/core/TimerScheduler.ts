@@ -23,7 +23,7 @@ export interface TimerTask {
 }
 
 export class TimerScheduler {
-  private static _nextId = 1;
+  private _nextId = 1;
   private _tasks: Map<number, TimerTask> = new Map();
 
   private _createHandle(id: number): ScheduledTask {
@@ -40,7 +40,7 @@ export class TimerScheduler {
    * @param callback 실행할 콜백 함수
    */
   schedule(delayMs: number, callback: () => void): ScheduledTask {
-    const id = TimerScheduler._nextId++;
+    const id = this._nextId++;
     const safeDelay = Number.isFinite(delayMs) ? Math.max(0, delayMs) : 0;
     this._tasks.set(id, {
       id,
@@ -59,7 +59,7 @@ export class TimerScheduler {
    * @param times 반복 실행할 최대 횟수 (지정하지 않으면 무제한)
    */
   scheduleEvery(intervalMs: number, callback: () => void, times?: number): ScheduledTask {
-    const id = TimerScheduler._nextId++;
+    const id = this._nextId++;
     if (times !== undefined && (!Number.isFinite(times) || times <= 0)) {
       return this._createHandle(id);
     }
@@ -82,7 +82,7 @@ export class TimerScheduler {
    * @param callback 실행할 콜백 함수
    */
   scheduleTurns(turns: number, callback: () => void): ScheduledTask {
-    const id = TimerScheduler._nextId++;
+    const id = this._nextId++;
     const safeTurns = Number.isFinite(turns) ? Math.max(0, turns) : 0;
     this._tasks.set(id, {
       id,
@@ -101,7 +101,7 @@ export class TimerScheduler {
    * @param times 반복 실행할 최대 횟수 (지정하지 않으면 무제한)
    */
   scheduleTurnsEvery(intervalTurns: number, callback: () => void, times?: number): ScheduledTask {
-    const id = TimerScheduler._nextId++;
+    const id = this._nextId++;
     if (times !== undefined && (!Number.isFinite(times) || times <= 0)) {
       return this._createHandle(id);
     }

@@ -248,8 +248,9 @@ export class FixedStepRunner<
   private _advanceWorldTick(): void {
     const savedTimeScale = this.world.timeScale;
     this.world.timeScale = 1;
+    const tickDelta = this._mode === 'turn' ? 1 : this.stepMs;
     try {
-      this.world.update(this.stepMs, this._mode);
+      this.world.update(tickDelta, this._mode);
     } finally {
       this.world.timeScale = savedTimeScale;
     }

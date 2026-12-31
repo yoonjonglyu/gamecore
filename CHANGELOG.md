@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **P0 Deterministic Simulation Session (`SimulationSession` / `createSimulationSession`)**: Opt-in fixed-contract simulation runtime implementing the `SIMULATION_DESIGN` P0 specification (`Clock` realtime microsecond accumulator with `clampedUs`/`droppedSteps` reporting vs. strict `turn` mode rejecting `advance()`/`scheduleDelayUs()`, deterministic `(tick, actor, seq)` input sealing with bounded receipt-window deduplication/conflict/expiration checks, `debugStep()`, and complete `Checkpoint` capture + isolated atomic `restoreCheckpoint()`).
+- **Static System Dependency Graph Compiler (`compileSystemGraph`)**: Pre-execution validation of `Phase` (`decision` → `resolve` → `movement` → `index`), unique IDs, `requires`/`after` dependencies, reverse-phase rejection, cycle path diagnostics, and unordered `read-write`/`write-write` resource conflict detection.
+- **Serializable Deterministic Task Scheduler (`DeterministicTaskScheduler`)**: Per-session monotonic task IDs, registered named handlers + canonical JSON arguments, `(dueTick, id)` execution order, next-tick zero-delay semantics, and `maxTasksPerTick` enforcement.
+- **Order-Independent Named RNG Streams (`RngStreamManager`)**: Named PCG32 streams derived via `sha256(rootSeed :: stream :: name)` with per-stream consumption counters and reference-preserving `importState()`.
+- **Canonical JSON Codec (`CanonicalCodec`)**: Shared UTF-16 key-sorted canonical JSON validator/hasher rejecting circular references, functions, `undefined`, non-finite numbers, and prototype-pollution keys while normalizing `-0` to `0` and enforcing byte/depth/item limits.
+- **TurnSystem Checkpoint State**: Added `TurnSystem.exportState()` and `TurnSystem.importState()` (`TurnSystemState`) for lossless round/queue/cursor checkpoint restoration.
+
+### Fixed
+- **FixedStepRunner Turn Mode**: Pass `1` turn instead of `stepMs` into `world.update()` when `FixedStepRunner` runs in `mode: 'turn'`.
+- **TimerScheduler Per-World IDs**: Scoped `TimerScheduler` task ID allocation per instance instead of a shared static counter.
+
+---
+
 ## [1.2.0] - 2026-11-26
 
 ### Added

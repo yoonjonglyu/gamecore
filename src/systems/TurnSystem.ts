@@ -150,4 +150,35 @@ export class TurnSystem extends System<CoreEvents> {
     }
     return false;
   }
+
+  /**
+   * 체크포인트 직렬화를 위해 현재 라운드·턴 큐·커서 상태를 추출한다.
+   */
+  exportState(): TurnSystemState {
+    return {
+      round: this._round,
+      turnQueue: [...this._turnQueue],
+      currentIndex: this._currentIndex,
+    };
+  }
+
+  /**
+   * 직렬화된 턴 시스템 상태를 복원한다. 게임 이벤트는 재발행하지 않는다.
+   */
+  importState(state: TurnSystemState, entities?: Entity[]): void {
+    this._round = Number.isInteger(state.round) && state.round >= 0 ? state.round : 0;
+    this._turnQueue = Array.isArray(state.turnQueue)
+      ? state.turnQueue.filter((id) => Number.isSafeInteger(id) && id >= 0)
+      : [];
+    this._currentIndex = Number.isInteger(state.currentIndex) ? state.currentIndex : -1;
+    if (entities) {
+      this._cachedEntities = [...entities];
+    }
+  }
+}
+
+export interface TurnSystemState {
+  round: number;
+  turnQueue: number[];
+  currentIndex: number;
 }
