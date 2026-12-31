@@ -258,6 +258,17 @@ console.log(verify.completed, verify.desynced); // true, false
 
 ---
 
+## 🚀 선택형 결정론 시뮬레이션 런타임 (v1.3 프리뷰)
+
+전체 아키텍처와 단계별 설계 기준은 [시뮬레이션 런타임 상세 설계](./docs/SIMULATION_DESIGN.ko.md)([English](./docs/SIMULATION_DESIGN.md))를 참고하세요.
+
+* **시계·단계 계약 (`SimulationSession`, `compileSystemGraph`)**: 정수 마이크로초 기반 `realtime`(`clampedUs`/`droppedSteps` 분리 보고) 및 엄격한 `turn` 시계 계약, `decision` → `resolve` → `movement` → `index` 단계 의존 그래프 정적 컴파일(순환·미정렬 읽기/쓰기 충돌 거절), `(tick, actor, seq)` 입력 마감과 행위자별 수신 이력 중복/충돌/만료 검사를 제공합니다.
+* **완전 체크포인트 & 격리 복원 (`DeterministicTaskScheduler`, `RngStreamManager`, `CanonicalCodec`)**: 등록 핸들러 기반 직렬화 작업 스케줄러, 등록 순서에 독립적인 이름별 PRNG 스트림, `TurnSystem.exportState()`/`importState()`, 복원 실패 시 기존 월드와 리스너를 전혀 건드리지 않는 격리 스테이징 원자적 복원을 지원합니다.
+* **세션별 변경 추적 & 패치 수렴 (`SessionPatchLog`, `applySessionPatch`)**: 틱·바이트 상한이 있는 세션 이력과 소비자별 확인 커서(`ackConsumer`/`pullSync`), 반복 쓰기 병합 및 원상복귀 생략 패치, 난수/타이머만 바뀐 틱의 `tail` 수렴, 커서 만료 시 전체 체크포인트 자동 전환을 제공합니다.
+* **8개 진입점 무결성 검증 (`pnpm run smoke`)**: 8개 패키지 진입점의 ESM/CJS 및 `.d.ts`/`.d.cts` 선언, 비-React 경로 격리, 루트-하위 경로 생성자 동일성 및 번들 크기를 검증합니다.
+
+---
+
 ## 📄 라이선스
 Apache License 2.0 © ISA (Yoonjong Ryu / 류윤종)
 

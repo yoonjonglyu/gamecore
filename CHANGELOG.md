@@ -12,6 +12,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Order-Independent Named RNG Streams (`RngStreamManager`)**: Named PCG32 streams derived via `sha256(rootSeed :: stream :: name)` with per-stream consumption counters and reference-preserving `importState()`.
 - **Canonical JSON Codec (`CanonicalCodec`)**: Shared UTF-16 key-sorted canonical JSON validator/hasher rejecting circular references, functions, `undefined`, non-finite numbers, and prototype-pollution keys while normalizing `-0` to `0` and enforcing byte/depth/item limits.
 - **TurnSystem Checkpoint State**: Added `TurnSystem.exportState()` and `TurnSystem.importState()` (`TurnSystemState`) for lossless round/queue/cursor checkpoint restoration.
+- **P1 Session Change Tracking & Patch Convergence (`SessionPatchLog`, `computePatchOps`, `applySessionPatch`)**: Per-session tick history with tick/byte retention bounds, per-consumer acknowledgement cursors (`ackConsumer`, `pullSync`), coalesced/revert-omitted patch generation, RNG/timer/codec `tail` convergence, atomic pre-validated patch application, and automatic checkpoint fallback on cursor expiration or oversized patches.
+- **P1 8-Entrypoint Smoke Verification (`scripts/verify-entrypoints.mjs`)**: Expanded `pnpm run smoke` to verify all 8 package exports (ESM & CJS + paired `.d.ts`/`.d.cts` declarations), non-React isolation across the 7 non-React entrypoints, root-vs-subpath constructor identity, and per-entrypoint bundle sizes.
 
 ### Fixed
 - **FixedStepRunner Turn Mode**: Pass `1` turn instead of `stepMs` into `world.update()` when `FixedStepRunner` runs in `mode: 'turn'`.

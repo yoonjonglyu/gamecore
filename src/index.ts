@@ -347,6 +347,21 @@ export type {
   CodecResult,
   CanonicalLimits,
 } from './serialization/CanonicalCodec';
+export {
+  SessionPatchLog,
+  computePatchOps,
+  applySessionPatch,
+} from './serialization/SessionPatch';
+export type {
+  PatchOpType,
+  PatchOp,
+  PatchTail,
+  SessionPatch,
+  SyncPayload,
+  ApplyPatchErrorCode,
+  ApplyPatchResult,
+  SessionPatchLogOptions,
+} from './serialization/SessionPatch';
 export type { TurnSystemState } from './systems/TurnSystem';
 
 // ─── Debug & Inspection ───────────────────────

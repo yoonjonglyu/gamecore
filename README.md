@@ -257,6 +257,17 @@ Measured on Node `v22.17.1` (`benchmarks/core.bench.ts`, hardware-dependent):
 
 ---
 
+## 🚀 Opt-In Deterministic Simulation Runtime (v1.3 Preview)
+
+See [Simulation Runtime Design](./docs/SIMULATION_DESIGN.md) ([한국어](./docs/SIMULATION_DESIGN.ko.md)) for the full architecture specification.
+
+* **Clock & Phase Contract (`SimulationSession`, `compileSystemGraph`)**: Strict `realtime` (integer microsecond accumulator with `clampedUs`/`droppedSteps` reporting) vs. `turn` clock contract, static phase dependency graph compiler (`decision` → `resolve` → `movement` → `index`) rejecting cycles and unordered `read-write`/`write-write` conflicts, and canonical `(tick, actor, seq)` input sealing with bounded receipt-window deduplication.
+* **Complete Checkpoints & Atomic Restore (`DeterministicTaskScheduler`, `RngStreamManager`, `CanonicalCodec`)**: Serializable named-handler task scheduler, registration-order-independent named PCG32 streams, `TurnSystem.exportState()`/`importState()`, and isolated scratch-world validation before atomic checkpoint swap (leaving existing state and listeners untouched on failure).
+* **Session Change Tracking & Patch Convergence (`SessionPatchLog`, `applySessionPatch`)**: Per-session tick/byte-bounded history, per-consumer acknowledgement cursors (`ackConsumer`/`pullSync`), coalesced & revert-omitted patches with `tail` convergence (even on RNG/timer-only ticks), and automatic full-checkpoint fallback on cursor expiration or oversized patches.
+* **8-Entrypoint Verification (`pnpm run smoke`)**: Validates all 8 package exports (ESM/CJS + `.d.ts`/`.d.cts`), non-React isolation, constructor identity across root and subpaths, and bundle sizes.
+
+---
+
 ## 🆕 What's New in v1.1.3 & v1.1.4
 
 ### v1.1.4 Highlights

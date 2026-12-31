@@ -49,6 +49,21 @@ export type {
   CodecResult,
   CanonicalLimits,
 } from '../serialization/CanonicalCodec';
+export {
+  SessionPatchLog,
+  computePatchOps,
+  applySessionPatch,
+} from '../serialization/SessionPatch';
+export type {
+  PatchOpType,
+  PatchOp,
+  PatchTail,
+  SessionPatch,
+  SyncPayload,
+  ApplyPatchErrorCode,
+  ApplyPatchResult,
+  SessionPatchLogOptions,
+} from '../serialization/SessionPatch';
 export { ReplayRecorder } from '../replay/ReplayRecorder';
 export type { ReplayRecorderOptions } from '../replay/ReplayRecorder';
 export { ReplayPlayer } from '../replay/ReplayPlayer';
