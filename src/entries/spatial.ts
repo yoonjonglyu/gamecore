@@ -8,6 +8,14 @@ export { MovementSystem } from '../spatial/MovementSystem';
 export type { MoveRequest } from '../spatial/MovementSystem';
 export { SpatialHashGrid } from '../spatial/SpatialHashGrid';
 export type { SpatialObject, SpatialNeighbor, SpatialHashGridOptions } from '../spatial/SpatialHashGrid';
+export { SpatialHashGrid3D } from '../spatial/SpatialHashGrid3D';
+export type {
+  SpatialUnit,
+  CoordinateSystem3D,
+  SpatialObject3D,
+  SpatialNeighbor3D,
+  SpatialHashGrid3DOptions,
+} from '../spatial/SpatialHashGrid3D';
 export { SpatialGridSystem } from '../spatial/SpatialGridSystem';
 export type { SpatialGridSystemOptions } from '../spatial/SpatialGridSystem';
 export { LineOfSight, FieldOfView } from '../spatial/FieldOfView';

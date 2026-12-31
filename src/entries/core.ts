@@ -1,5 +1,5 @@
 export { World } from '../core/World';
-export type { WorldListener, WorldChangeEvent, WorldOptions, QueryCacheMode } from '../core/World';
+export type { WorldListener, WorldChangeEvent, WorldOptions, QueryCacheMode, ComponentSerializerLookup } from '../core/World';
 export { Entity } from '../core/Entity';
 export type { EntityListener, EntityChange, EntityChangeType, EntityWorldEmitter } from '../core/Entity';
 export { Component } from '../core/Component';
@@ -55,6 +55,7 @@ export { RngStreamManager } from '../simulation/RngStreamManager';
 export type { RngStreamsSnapshot } from '../simulation/RngStreamManager';
 export { SimulationSession, createSimulationSession } from '../simulation/SimulationSession';
 export type {
+  SessionWorldSerializer,
   Clock,
   ActionPayloadMap,
   Input,

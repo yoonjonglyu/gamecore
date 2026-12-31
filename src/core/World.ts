@@ -12,9 +12,15 @@ import { SeededRandom } from '../math/SeededRandom';
 import { Blackboard } from './Blackboard';
 import { TimerScheduler, ScheduledTask } from './TimerScheduler';
 import { sha256 } from '../serialization/crypto';
-import { defaultComponentRegistry } from '../serialization/ComponentRegistry';
 
 export type QueryCacheMode = 'auto' | 'always';
+
+/**
+ * World.hash()가 도메인 컴포넌트 레지스트리에 직접 정적 의존하지 않도록 분리한 최소 코덱 조회 인터페이스.
+ */
+export interface ComponentSerializerLookup {
+  serializeComponent(comp: Component): { type: string; data: Record<string, unknown> } | undefined;
+}
 
 export interface WorldOptions<Events extends EventMap = EventMap> {
   bus?: EventBus<Events>;
@@ -28,6 +34,8 @@ export interface WorldOptions<Events extends EventMap = EventMap> {
   timeScale?: number;
   /** 일시정지 여부 (기본값: false) */
   isPaused?: boolean;
+  /** World.hash()에서 사용할 명시적 컴포넌트 직렬화 레지스트리 (선택) */
+  componentRegistry?: ComponentSerializerLookup;
 }
 
 export class World<Events extends EventMap = EventMap> implements EntityWorldEmitter {
@@ -51,6 +59,16 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
     return this.bus;
   }
 
+  private static _defaultSerializerRegistry?: ComponentSerializerLookup;
+
+  /**
+   * 선택적으로 기본 컴포넌트 직렬화 레지스트리를 등록한다.
+   * serialization 모듈을 불러올 때 자동 연결되며, core 단독 사용 시에는 도메인 클래스를 끌어오지 않는다.
+   */
+  static setDefaultSerializerRegistry(registry?: ComponentSerializerLookup): void {
+    World._defaultSerializerRegistry = registry;
+  }
+
   private _entities: Map<number, Entity> = new Map();
   private _nextEntityId: number = 0;
   private _systems: System<Events>[] = [];
@@ -60,6 +78,7 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
   private _isCacheDirty: boolean = true;
   /** 다음 틱에 삭제될 entity ID 목록 (지연 삭제) */
   private _pendingRemove: Set<number> = new Set();
+  private _componentRegistry?: ComponentSerializerLookup;
 
   /** 대량 업데이트 시 이벤트 배치 발행 플래그 */
   private _isBatching = false;
@@ -83,6 +102,7 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
       this.random = opts.random ?? new SeededRandom(opts.seed ?? seed ?? Date.now());
       this.blackboard = opts.blackboard ?? new Blackboard();
       this.scheduler = opts.scheduler ?? new TimerScheduler();
+      this._componentRegistry = opts.componentRegistry;
       if (opts.queryCacheMode) this.queryCacheMode = opts.queryCacheMode;
       if (opts.timeScale !== undefined) {
         this.timeScale = Number.isFinite(opts.timeScale) ? Math.max(0, opts.timeScale) : 1.0;
@@ -542,8 +562,9 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
    * 64자리 결정론적 무결성 해시(SHA-256)를 산출합니다.
    * 멀티플레이어 디싱크(Desync) 실시간 감지 및 리플레이 체크포인트 검증에 활용됩니다.
    */
-  hash(options?: { includePrngState?: boolean; includeEntityIdCounter?: boolean }): string {
+  hash(options?: { includePrngState?: boolean; includeEntityIdCounter?: boolean; registry?: ComponentSerializerLookup }): string {
     const includePrng = options?.includePrngState ?? true;
+    const activeRegistry = options?.registry ?? this._componentRegistry ?? World._defaultSerializerRegistry;
 
     const compareCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -584,7 +605,7 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
       const ent = this._entities.get(id)!;
       const comps = ent.allComponents
         .map((c) => {
-          const serialized = defaultComponentRegistry.serializeComponent(c);
+          const serialized = activeRegistry?.serializeComponent(c);
           if (serialized) {
             return {
               type: serialized.type,

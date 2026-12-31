@@ -11,7 +11,58 @@ import { EventBus, EventMap } from '../core/EventBus';
 import { System } from '../core/System';
 import { SeededRandom } from '../math/SeededRandom';
 import { CoreEvents } from '../events';
-import { WorldSerializer, SerializedWorld, defaultWorldSerializer } from '../serialization/WorldSerializer';
+import type { SerializedWorld, SerializeOptions, DeserializeOptions } from '../serialization/WorldSerializer';
+
+/**
+ * SimulationSession이 WorldSerializer/ComponentRegistry에 직접 정적 의존하지 않도록 분리한 최소 직렬화기 인터페이스.
+ */
+export interface SessionWorldSerializer {
+  serialize(world: World<any>, options?: SerializeOptions): SerializedWorld;
+  deserialize(data: SerializedWorld | string, targetWorld: World<any>, options?: DeserializeOptions): Entity[];
+}
+
+const fallbackWorldSerializer: SessionWorldSerializer = {
+  serialize(world: World<any>): SerializedWorld {
+    const entities = world.entities
+      .filter((e) => !world.isPendingRemoval(e.id))
+      .map((e) => ({
+        id: e.id,
+        tags: Array.from(e.tags),
+        components: [],
+      }));
+    return JSON.parse(
+      JSON.stringify({
+        version: '1.0',
+        timestamp: 0,
+        entities,
+        nextEntityId: world.nextEntityId,
+        blackboard: world.blackboard ? world.blackboard.toJSON() : undefined,
+      }),
+    );
+  },
+  deserialize(data: SerializedWorld | string, targetWorld: World<any>, options?: DeserializeOptions): Entity[] {
+    const parsed: SerializedWorld = typeof data === 'string' ? JSON.parse(data) : JSON.parse(JSON.stringify(data));
+    if (options?.clearWorld) {
+      targetWorld.clearEntities();
+      if (parsed.blackboard === undefined && targetWorld.blackboard) {
+        targetWorld.blackboard.clear();
+      }
+    }
+    if (parsed.blackboard && targetWorld.blackboard) {
+      targetWorld.blackboard.fromJSON(parsed.blackboard);
+    }
+    const created: Entity[] = [];
+    for (const ent of parsed.entities) {
+      created.push(targetWorld.createEntityWithId(ent.id, ...ent.tags));
+    }
+    if (parsed.nextEntityId !== undefined) {
+      targetWorld.restoreNextEntityId(
+        options?.clearWorld ? parsed.nextEntityId : Math.max(targetWorld.nextEntityId, parsed.nextEntityId),
+      );
+    }
+    return created;
+  },
+};
 import {
   Json,
   CanonicalLimits,
@@ -221,8 +272,8 @@ export interface SimulationSessionOptions<
   taskHandlers?: Record<string, (args: Json, task: Readonly<DeterministicTask>, ctx: CommandContext<C, Events>) => void>;
   /** 초기 난수 스트림 이름 목록 (기본: ['default']) */
   rngStreams?: readonly string[];
-  /** 직렬화기 (생략 시 defaultWorldSerializer) */
-  serializer?: WorldSerializer;
+  /** 직렬화기 (생략 시 등록된 기본 WorldSerializer 또는 경량 코어 직렬화기 사용) */
+  serializer?: SessionWorldSerializer;
   /** 커스텀 EventBus (선택) */
   bus?: EventBus<Events>;
   /** 명세 해시에 포함할 콘텐츠/스키마 버전 식별자 */
@@ -273,13 +324,23 @@ export class SimulationSession<
   C extends ActionPayloadMap = ActionPayloadMap,
   Events extends EventMap = CoreEvents,
 > {
+  private static _defaultWorldSerializer?: SessionWorldSerializer;
+
+  /**
+   * 선택적으로 기본 WorldSerializer를 등록한다.
+   * serialization 모듈이 로드될 때 자동 연결되며, core 단독 사용 시 도메인 컴포넌트를 끌어오지 않는다.
+   */
+  static setDefaultWorldSerializer(serializer?: SessionWorldSerializer): void {
+    SimulationSession._defaultWorldSerializer = serializer;
+  }
+
   readonly world: World<Events>;
   readonly clock: Clock;
   readonly manifestId: string;
   readonly graph: CompiledSystemGraph;
   readonly rng: RngStreamManager;
 
-  private readonly _serializer: WorldSerializer;
+  private readonly _serializer: SessionWorldSerializer;
   private readonly _tasks: DeterministicTaskScheduler;
   private readonly _systemsById: Map<string, SessionSystemEntry<Events>> = new Map();
   private readonly _codecsBySystemId: Map<string, SystemStateCodec<any>> = new Map();
@@ -310,7 +371,7 @@ export class SimulationSession<
         ? { mode: 'realtime', stepUs: options.clock.stepUs }
         : { mode: 'turn' };
 
-    this._serializer = options.serializer ?? defaultWorldSerializer;
+    this._serializer = options.serializer ?? SimulationSession._defaultWorldSerializer ?? fallbackWorldSerializer;
     this._limits = options.limits;
     this._maxStepsPerFrame =
       Number.isInteger(options.maxStepsPerFrame) && options.maxStepsPerFrame! >= 1

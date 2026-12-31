@@ -8,7 +8,7 @@
 
 // ─── Core ECS ─────────────────────────────────
 export { World } from './core/World';
-export type { WorldListener, WorldChangeEvent, WorldOptions, QueryCacheMode } from './core/World';
+export type { WorldListener, WorldChangeEvent, WorldOptions, QueryCacheMode, ComponentSerializerLookup } from './core/World';
 export { Entity } from './core/Entity';
 export type { EntityListener, EntityChange, EntityChangeType, EntityWorldEmitter } from './core/Entity';
 export { Component } from './core/Component';
@@ -149,6 +149,14 @@ export { MovementSystem } from './spatial/MovementSystem';
 export type { MoveRequest } from './spatial/MovementSystem';
 export { SpatialHashGrid } from './spatial/SpatialHashGrid';
 export type { SpatialObject, SpatialNeighbor, SpatialHashGridOptions } from './spatial/SpatialHashGrid';
+export { SpatialHashGrid3D } from './spatial/SpatialHashGrid3D';
+export type {
+  SpatialUnit,
+  CoordinateSystem3D,
+  SpatialObject3D,
+  SpatialNeighbor3D,
+  SpatialHashGrid3DOptions,
+} from './spatial/SpatialHashGrid3D';
 export { SpatialGridSystem } from './spatial/SpatialGridSystem';
 export type { SpatialGridSystemOptions } from './spatial/SpatialGridSystem';
 
@@ -311,6 +319,7 @@ export {
   createSimulationSession,
 } from './simulation/SimulationSession';
 export type {
+  SessionWorldSerializer,
   Clock,
   ActionPayloadMap,
   Input,

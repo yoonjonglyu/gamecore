@@ -145,4 +145,7 @@ export class WorldSerializer {
   }
 }
 
+import { SimulationSession } from '../simulation/SimulationSession';
+
 export const defaultWorldSerializer = new WorldSerializer();
+SimulationSession.setDefaultWorldSerializer(defaultWorldSerializer);

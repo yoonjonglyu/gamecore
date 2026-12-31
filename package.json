@@ -140,6 +140,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "bench": "tsx benchmarks/core.bench.ts",
+    "bench:matrix": "tsx benchmarks/simulation_matrix.bench.ts",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/verify-entrypoints.mjs",
     "prepublishOnly": "tsc --noEmit && vitest run && pnpm run build && pnpm run smoke"

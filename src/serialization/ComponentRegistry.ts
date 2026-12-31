@@ -5,6 +5,7 @@
  */
 
 import { Component, ComponentType } from '../core/Component';
+import { World } from '../core/World';
 import { StatsComponent } from '../components/StatsComponent';
 import { IdentityComponent } from '../components/IdentityComponent';
 import { InventoryComponent } from '../components/InventoryComponent';
@@ -41,8 +42,17 @@ export class ComponentRegistry {
   private _serializers = new Map<string, ComponentSerializer<any>>();
   private _deserializers = new Map<string, ComponentDeserializer<any>>();
 
-  constructor() {
-    this._registerDefaults();
+  constructor(options?: { registerDefaults?: boolean }) {
+    if (options?.registerDefaults !== false) {
+      this._registerDefaults();
+    }
+  }
+
+  /**
+   * 내장 도메인 컴포넌트를 자동 등록하지 않는 빈 레지스트리를 생성한다 (모듈별 명시적 코덱 등록용).
+   */
+  static createEmpty(): ComponentRegistry {
+    return new ComponentRegistry({ registerDefaults: false });
   }
 
   register<T extends Component>(
@@ -316,3 +326,4 @@ export class ComponentRegistry {
 
 
 export const defaultComponentRegistry = new ComponentRegistry();
+World.setDefaultSerializerRegistry(defaultComponentRegistry);

@@ -17,7 +17,7 @@ const nonReactChecks = [
   { subpath: '.', symbols: ['World', 'GameWorldManager', 'SimulationSession', 'SessionPatchLog'] },
   { subpath: './core', symbols: ['World', 'CommandBus', 'FixedStepRunner', 'SimulationSession', 'compileSystemGraph'] },
   { subpath: './combat', symbols: ['CombatSystem', 'StatPipeline', 'TurnSystem', 'CueQueue'] },
-  { subpath: './spatial', symbols: ['SpatialHashGrid', 'GridMap', 'FieldOfView', 'HierarchySystem'] },
+  { subpath: './spatial', symbols: ['SpatialHashGrid', 'SpatialHashGrid3D', 'GridMap', 'FieldOfView', 'HierarchySystem'] },
   { subpath: './serialization', symbols: ['SnapshotBuffer', 'SaveManager', 'canonicalHash', 'SessionPatchLog'] },
   { subpath: './ai', symbols: ['BehaviorTreeRunner', 'DialogueSession', 'FSMSystem'] },
   { subpath: './data', symbols: ['DataManager', 'DataValidator', 'EntityFactory', 'GachaEngine'] },

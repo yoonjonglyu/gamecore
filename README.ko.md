@@ -265,7 +265,8 @@ console.log(verify.completed, verify.desynced); // true, false
 * **시계·단계 계약 (`SimulationSession`, `compileSystemGraph`)**: 정수 마이크로초 기반 `realtime`(`clampedUs`/`droppedSteps` 분리 보고) 및 엄격한 `turn` 시계 계약, `decision` → `resolve` → `movement` → `index` 단계 의존 그래프 정적 컴파일(순환·미정렬 읽기/쓰기 충돌 거절), `(tick, actor, seq)` 입력 마감과 행위자별 수신 이력 중복/충돌/만료 검사를 제공합니다.
 * **완전 체크포인트 & 격리 복원 (`DeterministicTaskScheduler`, `RngStreamManager`, `CanonicalCodec`)**: 등록 핸들러 기반 직렬화 작업 스케줄러, 등록 순서에 독립적인 이름별 PRNG 스트림, `TurnSystem.exportState()`/`importState()`, 복원 실패 시 기존 월드와 리스너를 전혀 건드리지 않는 격리 스테이징 원자적 복원을 지원합니다.
 * **세션별 변경 추적 & 패치 수렴 (`SessionPatchLog`, `applySessionPatch`)**: 틱·바이트 상한이 있는 세션 이력과 소비자별 확인 커서(`ackConsumer`/`pullSync`), 반복 쓰기 병합 및 원상복귀 생략 패치, 난수/타이머만 바뀐 틱의 `tail` 수렴, 커서 만료 시 전체 체크포인트 자동 전환을 제공합니다.
-* **8개 진입점 무결성 검증 (`pnpm run smoke`)**: 8개 패키지 진입점의 ESM/CJS 및 `.d.ts`/`.d.cts` 선언, 비-React 경로 격리, 루트-하위 경로 생성자 동일성 및 번들 크기를 검증합니다.
+* **8개 진입점 무결성 검증 & `/core` 코덱 분리 (`pnpm run smoke`)**: 8개 패키지 진입점의 ESM/CJS 및 `.d.ts`/`.d.cts` 선언, 비-React 경로 격리, 루트-하위 경로 생성자 동일성 및 번들 크기를 검증합니다. `World`와 `SimulationSession`은 `ComponentSerializerLookup` / `SessionWorldSerializer` 주입과 `ComponentRegistry.createEmpty()`를 통해 `ryuis-gamecore/core`에서 도메인 컴포넌트 정적 의존성을 분리합니다.
+* **결정론적 3D 공간 그리드 & 부하 매트릭스 (`SpatialHashGrid3D`, `pnpm run bench:matrix`)**: 명시적 단위·좌표계와 `(distanceSq, id)` 동률 규칙을 갖춘 3D 공간 질의 모듈 및 엔티티 `100 / 1,000 / 10,000` × 변경률 `0%–100%` 부하 벤치마크(`benchmarks/simulation_matrix.bench.ts`)를 제공합니다.
 
 ---
 
