@@ -30,6 +30,10 @@ import { CueQueue, createCue } from '../combat/CueProtocol';
 
 export type { AttackRequest } from '../combat/CombatPipeline';
 
+export interface CombatSystemState {
+  pendingAttacks: AttackRequest[];
+}
+
 export interface CombatSystemOptions {
   calculator?: DamageCalculator;
   middlewares?: CombatMiddleware[];
@@ -119,6 +123,26 @@ export class CombatSystem extends System<CoreEvents> {
   /** 외부(게임 로직, UI 등)에서 공격 요청을 큐에 넣는다 */
   requestAttack(req: AttackRequest): void {
     this._pendingAttacks.push(req);
+  }
+
+  get pendingCount(): number {
+    return this._pendingAttacks.length;
+  }
+
+  clearPending(): void {
+    this._pendingAttacks = [];
+  }
+
+  exportState(): CombatSystemState {
+    return {
+      pendingAttacks: JSON.parse(JSON.stringify(this._pendingAttacks)) as AttackRequest[],
+    };
+  }
+
+  importState(state: CombatSystemState): void {
+    this._pendingAttacks = Array.isArray(state?.pendingAttacks)
+      ? (JSON.parse(JSON.stringify(state.pendingAttacks)) as AttackRequest[])
+      : [];
   }
 
   update(entities: Entity[], _delta: number): void {

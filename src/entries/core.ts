@@ -53,7 +53,7 @@ export type {
 } from '../simulation/DeterministicTaskScheduler';
 export { RngStreamManager } from '../simulation/RngStreamManager';
 export type { RngStreamsSnapshot } from '../simulation/RngStreamManager';
-export { SimulationSession, createSimulationSession } from '../simulation/SimulationSession';
+export { SimulationSession, createSimulationSession, createStateCodec } from '../simulation/SimulationSession';
 export type {
   SessionWorldSerializer,
   Clock,
@@ -89,6 +89,11 @@ export type {
   SessionReplayResult,
   SessionReplayRecorderOptions,
 } from '../simulation/SessionReplay';
+export { SessionReconciler } from '../simulation/SessionReconciler';
+export type {
+  SessionReconcilerOptions,
+  SessionReconcileResult,
+} from '../simulation/SessionReconciler';
 export { WorldInspector } from '../debug/WorldInspector';
 export type {
   EntityInspection,

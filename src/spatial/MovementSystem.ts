@@ -16,6 +16,10 @@ export interface MoveRequest {
   targetY: number;
 }
 
+export interface MovementSystemState {
+  pendingMoves: MoveRequest[];
+}
+
 export class MovementSystem extends System<CoreEvents> {
   readonly query: ComponentType[] = [PositionComponent];
 
@@ -34,6 +38,26 @@ export class MovementSystem extends System<CoreEvents> {
 
   requestMove(entityId: number, targetX: number, targetY: number): void {
     this._pending.push({ entityId, targetX, targetY });
+  }
+
+  get pendingCount(): number {
+    return this._pending.length;
+  }
+
+  clearPending(): void {
+    this._pending = [];
+  }
+
+  exportState(): MovementSystemState {
+    return {
+      pendingMoves: JSON.parse(JSON.stringify(this._pending)) as MoveRequest[],
+    };
+  }
+
+  importState(state: MovementSystemState): void {
+    this._pending = Array.isArray(state?.pendingMoves)
+      ? (JSON.parse(JSON.stringify(state.pendingMoves)) as MoveRequest[])
+      : [];
   }
 
   requestMoveBy(entityId: number, dx: number, dy: number, entities: Entity[]): void {

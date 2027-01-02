@@ -51,7 +51,10 @@ export class WorldDiffer {
 
   private _serializer: WorldSerializer;
   private _lastEntityMap: Map<number, SerializedEntity> = new Map();
+  private _lastEntitySignatures: Map<number, string> = new Map();
+  private _lastCompSignatures: Map<number, Map<string, string>> = new Map();
   private _lastBlackboard: Record<string, any> = {};
+  private _lastBlackboardJson: Map<string, string> = new Map();
 
   constructor(serializer: WorldSerializer = defaultWorldSerializer) {
     this._serializer = serializer;
@@ -83,10 +86,12 @@ export class WorldDiffer {
       const prevSnapshot = prevOrCurrent as import('./WorldSerializer').SerializedWorld;
       const differ = new WorldDiffer(serializer);
       differ._lastEntityMap.clear();
+      differ._lastEntitySignatures.clear();
+      differ._lastCompSignatures.clear();
       for (const ent of prevSnapshot.entities) {
-        differ._lastEntityMap.set(ent.id, ent);
+        differ._recordEntityCache(ent);
       }
-      differ._lastBlackboard = { ...prevSnapshot.blackboard };
+      differ._resetBlackboardCache(prevSnapshot.blackboard);
       return differ.createDelta(currentWorld);
     } else {
       return WorldDiffer._defaultInstance.createDelta(prevOrCurrent as World<any>);
@@ -111,10 +116,12 @@ export class WorldDiffer {
   captureSnapshot(world: World<any>): import('./WorldSerializer').SerializedWorld {
     const serialized = this._serializer.serialize(world);
     this._lastEntityMap.clear();
+    this._lastEntitySignatures.clear();
+    this._lastCompSignatures.clear();
     for (const ent of serialized.entities) {
-      this._lastEntityMap.set(ent.id, ent);
+      this._recordEntityCache(ent);
     }
-    this._lastBlackboard = { ...serialized.blackboard };
+    this._resetBlackboardCache(serialized.blackboard);
     return serialized;
   }
 
@@ -125,9 +132,8 @@ export class WorldDiffer {
   createDelta(world: World<any>): WorldDelta {
     const currentSerialized = this._serializer.serialize(world);
     const currentEntityMap = new Map<number, SerializedEntity>();
-    for (const ent of currentSerialized.entities) {
-      currentEntityMap.set(ent.id, ent);
-    }
+    const currentEntitySignatures = new Map<number, string>();
+    const currentCompSignatures = new Map<number, Map<string, string>>();
 
     const created: SerializedEntity[] = [];
     const destroyed: number[] = [];
@@ -135,50 +141,62 @@ export class WorldDiffer {
     const removedComponents: ComponentRemovalPatch[] = [];
     const updatedTags: TagSyncPatch[] = [];
 
-    // 1. 신규 엔티티 및 수정된 컴포넌트/태그 감지
-    for (const [id, curEnt] of currentEntityMap) {
+    // 1. 신규 엔티티 및 수정된 컴포넌트/태그 감지 (시그니처 캐시 활용)
+    for (const curEnt of currentSerialized.entities) {
+      const id = curEnt.id;
+      currentEntityMap.set(id, curEnt);
+
+      const compMap = new Map<string, string>();
+      const compSigParts: string[] = new Array(curEnt.components.length);
+      for (let i = 0; i < curEnt.components.length; i++) {
+        const c = curEnt.components[i];
+        const cj = JSON.stringify(c.data);
+        compMap.set(c.type, cj);
+        compSigParts[i] = `${c.type}=${cj}`;
+      }
+      const tagsKey = curEnt.tags.length > 1 ? [...curEnt.tags].sort().join('\0') : (curEnt.tags[0] ?? '');
+      const entitySig = `${tagsKey}\n${compSigParts.join('\n')}`;
+
+      currentEntitySignatures.set(id, entitySig);
+      currentCompSignatures.set(id, compMap);
+
       const prevEnt = this._lastEntityMap.get(id);
-
       if (!prevEnt) {
-        // 새로 생성된 엔티티
         created.push(curEnt);
-      } else {
-        // 태그 변경 비교
-        const prevTagsSorted = [...prevEnt.tags].sort();
-        const curTagsSorted = [...curEnt.tags].sort();
-        if (JSON.stringify(prevTagsSorted) !== JSON.stringify(curTagsSorted)) {
-          updatedTags.push({ entityId: id, tags: [...curEnt.tags] });
+        continue;
+      }
+
+      // 엔티티 전체 시그니처가 동일하면 태그/컴포넌트 비교를 완전히 건너뛴다.
+      if (this._lastEntitySignatures.get(id) === entitySig) {
+        continue;
+      }
+
+      // 태그 변경 비교
+      const prevTagsSorted = prevEnt.tags.length > 1 ? [...prevEnt.tags].sort() : prevEnt.tags;
+      const curTagsSorted = curEnt.tags.length > 1 ? [...curEnt.tags].sort() : curEnt.tags;
+      if (prevTagsSorted.length !== curTagsSorted.length || prevTagsSorted.some((t, idx) => t !== curTagsSorted[idx])) {
+        updatedTags.push({ entityId: id, tags: [...curEnt.tags] });
+      }
+
+      // 컴포넌트 변화 비교 (캐시된 JSON 재사용)
+      const prevCompMap = this._lastCompSignatures.get(id) ?? new Map<string, string>();
+      for (const c of curEnt.components) {
+        const curJson = compMap.get(c.type)!;
+        const prevJson = prevCompMap.get(c.type);
+        if (prevJson === undefined || prevJson !== curJson) {
+          updatedComponents.push({
+            entityId: id,
+            component: c,
+          });
         }
+      }
 
-        // 기존 엔티티의 컴포넌트 변화 비교
-        const prevCompMap = new Map<string, string>();
-        for (const c of prevEnt.components) {
-          prevCompMap.set(c.type, JSON.stringify(c.data));
-        }
-
-        const curCompTypes = new Set<string>();
-        for (const c of curEnt.components) {
-          curCompTypes.add(c.type);
-          const curJson = JSON.stringify(c.data);
-          const prevJson = prevCompMap.get(c.type);
-
-          if (prevJson === undefined || prevJson !== curJson) {
-            // 새로 추가되었거나 데이터가 수정된 컴포넌트
-            updatedComponents.push({
-              entityId: id,
-              component: c,
-            });
-          }
-        }
-
-        // 제거된 컴포넌트 검사
-        for (const prevC of prevEnt.components) {
-          if (!curCompTypes.has(prevC.type)) {
-            removedComponents.push({
-              entityId: id,
-              componentType: prevC.type,
-            });
-          }
+      for (const prevC of prevEnt.components) {
+        if (!compMap.has(prevC.type)) {
+          removedComponents.push({
+            entityId: id,
+            componentType: prevC.type,
+          });
         }
       }
     }
@@ -190,27 +208,38 @@ export class WorldDiffer {
       }
     }
 
-    // 3. 블랙보드 변화(추가/수정/삭제) 감지
+    // 3. 블랙보드 변화(추가/수정/삭제) 감지 (키별 JSON 캐시 재사용)
     const blackboardPatch: Record<string, any> = {};
     const removedBlackboardKeys: string[] = [];
     let bbChanged = false;
     const currentBB = currentSerialized.blackboard ?? {};
+    const nextBlackboardJson = new Map<string, string>();
+    const nextBlackboardCopy: Record<string, any> = {};
+
     for (const [k, v] of Object.entries(currentBB)) {
-      const hadPrev = Object.prototype.hasOwnProperty.call(this._lastBlackboard, k);
-      if (!hadPrev || JSON.stringify(this._lastBlackboard[k]) !== JSON.stringify(v)) {
+      const jsonStr = JSON.stringify(v);
+      nextBlackboardJson.set(k, jsonStr);
+      const prevJson = this._lastBlackboardJson.get(k);
+      if (prevJson === undefined || prevJson !== jsonStr) {
         blackboardPatch[k] = v;
+        nextBlackboardCopy[k] = jsonStr === undefined ? undefined : JSON.parse(jsonStr);
         bbChanged = true;
+      } else {
+        nextBlackboardCopy[k] = this._lastBlackboard[k];
       }
     }
-    for (const k of Object.keys(this._lastBlackboard)) {
-      if (!Object.prototype.hasOwnProperty.call(currentBB, k)) {
+    for (const k of this._lastBlackboardJson.keys()) {
+      if (!nextBlackboardJson.has(k)) {
         removedBlackboardKeys.push(k);
       }
     }
 
     // 스냅샷 갱신
     this._lastEntityMap = currentEntityMap;
-    this._lastBlackboard = JSON.parse(JSON.stringify(currentBB));
+    this._lastEntitySignatures = currentEntitySignatures;
+    this._lastCompSignatures = currentCompSignatures;
+    this._lastBlackboard = nextBlackboardCopy;
+    this._lastBlackboardJson = nextBlackboardJson;
 
     return {
       timestamp: Date.now(),
@@ -223,6 +252,32 @@ export class WorldDiffer {
       blackboard: bbChanged ? blackboardPatch : undefined,
       removedBlackboardKeys: removedBlackboardKeys.length > 0 ? removedBlackboardKeys : undefined,
     };
+  }
+
+  private _recordEntityCache(ent: SerializedEntity): void {
+    this._lastEntityMap.set(ent.id, ent);
+    const compMap = new Map<string, string>();
+    const compSigParts: string[] = new Array(ent.components.length);
+    for (let i = 0; i < ent.components.length; i++) {
+      const c = ent.components[i];
+      const cj = JSON.stringify(c.data);
+      compMap.set(c.type, cj);
+      compSigParts[i] = `${c.type}=${cj}`;
+    }
+    const tagsKey = ent.tags.length > 1 ? [...ent.tags].sort().join('\0') : (ent.tags[0] ?? '');
+    this._lastEntitySignatures.set(ent.id, `${tagsKey}\n${compSigParts.join('\n')}`);
+    this._lastCompSignatures.set(ent.id, compMap);
+  }
+
+  private _resetBlackboardCache(bb?: Record<string, any>): void {
+    this._lastBlackboard = {};
+    this._lastBlackboardJson.clear();
+    if (!bb) return;
+    for (const [k, v] of Object.entries(bb)) {
+      const jsonStr = JSON.stringify(v);
+      this._lastBlackboardJson.set(k, jsonStr);
+      this._lastBlackboard[k] = jsonStr === undefined ? undefined : JSON.parse(jsonStr);
+    }
   }
 
   /**

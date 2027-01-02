@@ -26,24 +26,29 @@ function percentile(sorted: number[], p: number): number {
   return sorted[idx];
 }
 
-function measureWorkload(entityCount: number, mutationRate: number, iterations: number) {
+function measureWorkload(
+  entityCount: number,
+  mutationRate: number,
+  iterations: number,
+  incrementalHashing: boolean,
+) {
   const limits =
-    entityCount >= 10000
+    !incrementalHashing && entityCount >= 10000
       ? { maxItems: 1_000_000, maxBytes: 32 * 1024 * 1024 }
       : undefined;
 
   const server = createSimulationSession<MatrixActions>({
-    seed: `matrix-${entityCount}-${mutationRate}`,
+    seed: `matrix-${entityCount}-${mutationRate}-${incrementalHashing}`,
     clock: { mode: 'turn' },
+    incrementalHashing,
     limits,
     commands: {
       mutate_batch: {
         handler: (payload, ctx) => {
           for (const id of payload.ids) {
-            const stats = ctx.world.getEntity(id)?.get(StatsComponent);
-            if (stats) {
+            ctx.edit(id, StatsComponent, (stats) => {
               stats.hp = ((stats.hp + payload.deltaHp - 1) % stats.maxHp) + 1;
-            }
+            });
           }
         },
       },
@@ -51,8 +56,9 @@ function measureWorkload(entityCount: number, mutationRate: number, iterations: 
   });
 
   const client = createSimulationSession<MatrixActions>({
-    seed: `matrix-${entityCount}-${mutationRate}`,
+    seed: `matrix-${entityCount}-${mutationRate}-${incrementalHashing}`,
     clock: { mode: 'turn' },
+    incrementalHashing,
     limits,
     commands: {
       mutate_batch: { handler: () => {} },
@@ -104,14 +110,22 @@ function measureWorkload(entityCount: number, mutationRate: number, iterations: 
     const cp = log.record(server);
     const r1 = performance.now();
     recordSamples.push(r1 - r0);
-    const cpStr = canonicalStringify(cp, limits);
-    if (cpStr.ok) lastCheckpointBytes = utf8ByteLength(cpStr.value);
+    if (i === iterations) {
+      if (incrementalHashing) {
+        lastCheckpointBytes = cp.state.world ? JSON.stringify(cp.state.world).length : 0;
+      } else {
+        const cpStr = canonicalStringify(cp, limits);
+        if (cpStr.ok) lastCheckpointBytes = utf8ByteLength(cpStr.value);
+      }
+    }
 
     const p0 = performance.now();
     const patch = log.createPatch(i - 1, i);
     if (patch) {
-      const pStr = canonicalStringify(patch, limits);
-      if (pStr.ok) lastPatchBytes = utf8ByteLength(pStr.value);
+      if (i === iterations) {
+        const pStr = canonicalStringify(patch, limits);
+        if (pStr.ok) lastPatchBytes = utf8ByteLength(pStr.value);
+      }
       applySessionPatch(client, patch, { limits });
     }
     const p1 = performance.now();
@@ -138,18 +152,20 @@ function measureWorkload(entityCount: number, mutationRate: number, iterations: 
 const entityCounts = [100, 1000, 10000];
 const rates = [0, 0.01, 0.1, 1.0];
 
-console.log('RyuisGameCore Simulation Matrix Benchmark (Section 9)');
-console.log('Entities | MutRate | step p50/p95/p99 (ms) | record p50 (ms) | patch p50 (ms) | Checkpoint KB | Patch KB');
-console.log('-'.repeat(104));
+for (const mode of [false, true]) {
+  console.log(`\nRyuisGameCore Simulation Matrix Benchmark — ${mode ? 'incrementalHashing: true (Bucket Merkle)' : 'Standard Canonical'}`);
+  console.log('Entities | MutRate | step p50/p95/p99 (ms) | record p50 (ms) | patch p50 (ms) | Checkpoint KB | Patch KB');
+  console.log('-'.repeat(104));
 
-for (const count of entityCounts) {
-  const iters = count >= 10000 ? 3 : count >= 1000 ? 10 : 25;
-  for (const rate of rates) {
-    const r = measureWorkload(count, rate, iters);
-    console.log(
-      `${String(r.entityCount).padStart(8)} | ${r.mutationPct.padStart(7)} | ` +
-        `${r.stepP50Ms} / ${r.stepP95Ms} / ${r.stepP99Ms}`.padStart(21) +
-        ` | ${r.recordP50Ms.padStart(15)} | ${r.patchP50Ms.padStart(14)} | ${r.checkpointKB.padStart(13)} | ${r.patchKB.padStart(8)}`,
-    );
+  for (const count of entityCounts) {
+    const iters = count >= 10000 ? 3 : count >= 1000 ? 10 : 25;
+    for (const rate of rates) {
+      const r = measureWorkload(count, rate, iters, mode);
+      console.log(
+        `${String(r.entityCount).padStart(8)} | ${r.mutationPct.padStart(7)} | ` +
+          `${r.stepP50Ms} / ${r.stepP95Ms} / ${r.stepP99Ms}`.padStart(21) +
+          ` | ${r.recordP50Ms.padStart(15)} | ${r.patchP50Ms.padStart(14)} | ${r.checkpointKB.padStart(13)} | ${r.patchKB.padStart(8)}`,
+      );
+    }
   }
 }

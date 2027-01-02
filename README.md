@@ -275,8 +275,8 @@ Measured on Node `v22.17.1` (`benchmarks/core.bench.ts`, hardware-dependent):
 |---|---|---|
 | `ECS queryEntities (1000 entities)` | `26,615 ops/s` | `0.0376 ms/op` |
 | `SpatialHashGrid queryRadius (1000 entities)` | `62,275 ops/s` | `0.0161 ms/op` |
-| `World.hash() (100 entities)` | `701 ops/s` | `1.4267 ms/op` |
-| `WorldDiffer.createDelta() (100 entities)` | `1,925 ops/s` | `0.5194 ms/op` |
+| `World.hash() (100 entities)` | `797 ops/s` | `1.2551 ms/op` |
+| `WorldDiffer.createDelta() (100 entities)` | `2,238 ops/s` | `0.4469 ms/op` |
 | `CommandBus + FixedStepRunner.step(1)` | `62,698 ops/s` | `0.0159 ms/op` |
 
 ### Simulation Session Matrix (`pnpm run bench:matrix`)
@@ -286,7 +286,8 @@ Measured on Node `v22.17.1` (`benchmarks/simulation_matrix.bench.ts`, hardware-d
 |---:|---:|---:|---:|---:|---:|---:|
 | `100` | `0%` / `1%` / `10%` / `100%` | `1.29` / `1.13` / `1.53` / `1.79 ms` | `2.50` / `2.07` / `2.62` / `2.89 ms` | `2.44` / `2.15` / `3.46` / `11.25 ms` | `22–24 KB` | `0.5–12.5 KB` |
 | `1,000` | `0%` / `1%` / `10%` / `100%` | `17.66` / `11.73` / `12.84` / `16.93 ms` | `27.55` / `20.66` / `20.84` / `30.94 ms` | `31.07` / `22.46` / `26.06` / `116.05 ms` | `215–216 KB` | `0.5–121.5 KB` |
-| `10,000` | `0%` / `1%` / `10%` / `100%` | `231.04` / `194.07` / `176.15` / `248.07 ms` | `490.16` / `480.14` / `489.03` / `534.81 ms` | `400.98` / `405.05` / `457.84` / `1578.94 ms` | `2146–2166 KB` | `0.5–1210.4 KB` |
+| `10,000` | `0%` / `1%` / `10%` / `100%` | `182.77` / `172.03` / `193.54` / `177.61 ms` | `439.15` / `428.56` / `481.26` / `385.98 ms` | `318.31` / `347.68` / `389.35` / `1153.04 ms` | `2146–2166 KB` | `0.5–1210.4 KB` |
+| `10,000` (`incrementalHashing: true`) | `0%` / `1%` / `10%` / `100%` | **`0.04`** / **`2.46`** / **`21.76`** / `212.06 ms` | **`2.36`** / **`2.79`** / **`2.75`** / `1.73 ms` | **`1.31`** / **`2.71`** / **`18.83`** / `178.62 ms` | `2146–2165 KB` | `0.5–1210.4 KB` |
 
 ---
 
@@ -299,7 +300,7 @@ See [Simulation Runtime Design](./docs/SIMULATION_DESIGN.md) ([한국어](./docs
 * **Session Change Tracking & Patch Convergence (`SessionPatchLog`, `applySessionPatch`)**: Per-session tick/byte-bounded history, per-consumer acknowledgement cursors (`ackConsumer`/`pullSync`), coalesced & revert-omitted patches with `tail` convergence (even on RNG/timer-only ticks), and automatic full-checkpoint fallback on cursor expiration or oversized patches.
 * **8-Entrypoint Verification & Modular `/core` Decoupling (`pnpm run smoke`)**: Validates all 8 package exports (ESM/CJS + `.d.ts`/`.d.cts`), non-React isolation, constructor identity across root and subpaths, and bundle sizes. `World` and `SimulationSession` accept injected serializers (`ComponentRegistry.createEmpty()`, `ComponentSerializerLookup`, `SessionWorldSerializer`) without statically pulling domain components into `ryuis-gamecore/core`.
 * **3D Spatial Hash Grid & Workload Matrix (`SpatialHashGrid3D`, `pnpm run bench:matrix`)**: Opt-in deterministic 3D spatial queries (`unit`, `coordinateSystem`, `(distanceSq, id)` tie-breaking) alongside a `100 / 1,000 / 10,000` entity × `0%–100%` mutation benchmark matrix (`benchmarks/simulation_matrix.bench.ts`).
-* **Runtime Extensions (`phaseStructuralIsolation`, `SessionFact`, `SessionReplayRecorder`, `derived` rebuild)**: Optional per-phase structural spawn isolation, transactional post-commit fact delivery (`emitFact` / `subscribeFacts`), automatic `rebuildDerivedState` / `rebuildDerived` invocation on restore and surgical patch apply, and dedicated `SessionReplayRecorder` / `verifySessionReplay` with empty-tick playback and divergence diagnostics (`firstDiffPath`, `rngUsageCounts`).
+* **Runtime Extensions (`v1.4.0`)**: Opt-in `phaseStructuralIsolation`, transactional post-commit `SessionFact` delivery (`emitFact` / `subscribeFacts`), automatic `state: 'derived'` rebuild (`SpatialGridSystem.rebuildDerivedState`), `SessionReplayRecorder` / `verifySessionReplay`, **`SessionReconciler`** (fast-path prediction matching, rollback + unacked replay, confirmed-only fact delivery), **`createStateCodec()`** with built-in codecs (`TurnSystem`, `BehaviorTreeMemory` + per-agent `RepeatNode`, `DialogueSession`, `GachaEngine`, `CombatSystem`, `SkillSystem`, `MovementSystem`), and opt-in **`incrementalHashing: true` (Bucket Merkle)** with `ctx.edit()`.
 
 ### Choosing Between `GameWorldManager` and `SimulationSession`
 
@@ -329,7 +330,7 @@ See [Simulation Runtime Design](./docs/SIMULATION_DESIGN.md) ([한국어](./docs
 
 ## 🛠️ Testing & Verification
 
-GameCore includes a comprehensive test suite (318 tests across 38 suites) covering every subsystem:
+GameCore includes a comprehensive test suite (325 tests across 39 suites) covering every subsystem:
 
 ```bash
 # Run unit & integration tests

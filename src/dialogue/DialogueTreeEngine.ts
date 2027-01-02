@@ -52,11 +52,20 @@ export interface DialogueTreeData {
   nodes: Record<string, DialogueNode>;
 }
 
+export interface DialogueSessionState {
+  treeId: string;
+  currentNodeId: string;
+  isFinished: boolean;
+  variables: Record<string, unknown>;
+  visitedChoices: string[];
+}
+
 export class DialogueSession {
   readonly tree: DialogueTreeData;
   readonly context: DialogueContext;
   private _currentNodeId: string;
   private _isFinished = false;
+  private _visitedChoices: string[] = [];
 
   constructor(tree: DialogueTreeData, blackboard?: Blackboard, custom?: Record<string, any>) {
     this.tree = tree;
@@ -86,6 +95,49 @@ export class DialogueSession {
     return this._isFinished;
   }
 
+  get visitedChoices(): readonly string[] {
+    return this._visitedChoices;
+  }
+
+  /**
+   * 체크포인트 직렬화를 위해 현재 노드·종료 여부·임시 변수·선택 이력을 추출한다.
+   */
+  exportState(): DialogueSessionState {
+    const variables: Record<string, unknown> = {};
+    const keys = Array.from(this.context.variables.keys()).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const k of keys) {
+      variables[k] = JSON.parse(JSON.stringify(this.context.variables.get(k)));
+    }
+    return {
+      treeId: this.tree.id,
+      currentNodeId: this._currentNodeId,
+      isFinished: this._isFinished,
+      variables,
+      visitedChoices: [...this._visitedChoices],
+    };
+  }
+
+  /**
+   * 저장된 대화 상태를 복원한다. 진입 보상 중복을 방지하기 위해 onEnter는 재실행하지 않는다.
+   */
+  importState(state: DialogueSessionState): void {
+    if (!state || typeof state !== 'object') {
+      throw new Error('DialogueSessionState must be an object');
+    }
+    if (state.treeId !== this.tree.id) {
+      throw new Error(`Dialogue tree mismatch: expected '${this.tree.id}', got '${String(state.treeId)}'`);
+    }
+    this._currentNodeId = typeof state.currentNodeId === 'string' ? state.currentNodeId : '';
+    this._isFinished = Boolean(state.isFinished);
+    this.context.variables.clear();
+    if (state.variables && typeof state.variables === 'object') {
+      for (const [k, v] of Object.entries(state.variables)) {
+        this.context.variables.set(k, JSON.parse(JSON.stringify(v)));
+      }
+    }
+    this._visitedChoices = Array.isArray(state.visitedChoices) ? [...state.visitedChoices] : [];
+  }
+
   /**
    * 조건(condition)을 만족하여 현재 유저에게 노출 가능한 유효 선택지 목록을 반환합니다.
    */
@@ -111,6 +163,7 @@ export class DialogueSession {
       choice.onSelect(this.context);
     }
 
+    this._visitedChoices.push(`${this._currentNodeId}:${choice.id}`);
     this._transitionTo(choice.targetNodeId);
     return this.currentNode ?? null;
   }

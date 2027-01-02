@@ -117,11 +117,11 @@ export type { CustomHandler } from './constraints/ConstraintChecker';
 
 // ─── Systems ──────────────────────────────────
 export { CombatSystem } from './systems/CombatSystem';
-export type { CombatSystemOptions } from './systems/CombatSystem';
+export type { CombatSystemOptions, CombatSystemState } from './systems/CombatSystem';
 export { InventorySystem } from './systems/InventorySystem';
 export type { InventoryRequest } from './systems/InventorySystem';
 export { SkillSystem } from './systems/SkillSystem';
-export type { UseSkillRequest, CanCastResult, CastSkillResult } from './systems/SkillSystem';
+export type { UseSkillRequest, CanCastResult, CastSkillResult, SkillSystemState } from './systems/SkillSystem';
 export { StatusEffectSystem } from './systems/StatusEffectSystem';
 export type { ApplyStatusOptions } from './systems/StatusEffectSystem';
 export { StatModSystem } from './systems/StatModSystem';
@@ -146,7 +146,7 @@ export type { Tile } from './spatial/GridMap';
 export { GridPathfinder } from './spatial/GridPathfinding';
 export type { GridCoord, PathfindingOptions, PathResult, HeuristicType } from './spatial/GridPathfinding';
 export { MovementSystem } from './spatial/MovementSystem';
-export type { MoveRequest } from './spatial/MovementSystem';
+export type { MoveRequest, MovementSystemState } from './spatial/MovementSystem';
 export { SpatialHashGrid } from './spatial/SpatialHashGrid';
 export type { SpatialObject, SpatialNeighbor, SpatialHashGridOptions } from './spatial/SpatialHashGrid';
 export { SpatialHashGrid3D } from './spatial/SpatialHashGrid3D';
@@ -194,7 +194,7 @@ export type { OfflineCalculateOptions, OfflineProgressResult, StaminaRecoveryCon
 
 // ─── Dialogue & Narrative ────────────────────
 export { DialogueSession } from './dialogue/DialogueTreeEngine';
-export type { DialogueNode, DialogueChoice, DialogueContext, DialogueTreeData } from './dialogue/DialogueTreeEngine';
+export type { DialogueNode, DialogueChoice, DialogueContext, DialogueTreeData, DialogueSessionState } from './dialogue/DialogueTreeEngine';
 
 // ─── AI & Decision Trees ──────────────────────
 export {
@@ -206,12 +206,13 @@ export {
   ConditionNode,
   ActionNode,
   BehaviorTreeRunner,
+  BehaviorTreeMemory,
 } from './ai/BehaviorTree';
-export type { NodeStatus, BTContext, BTConditionFn, BTActionFn } from './ai/BehaviorTree';
+export type { NodeStatus, BTContext, BTConditionFn, BTActionFn, BehaviorTreeMemoryState } from './ai/BehaviorTree';
 
 // ─── Gacha & Summoning ────────────────────────
 export { GachaEngine } from './gacha/GachaEngine';
-export type { GachaPoolConfig, GachaTierDef, GachaResultEntry, PityState } from './gacha/GachaEngine';
+export type { GachaPoolConfig, GachaTierDef, GachaResultEntry, PityState, GachaEngineState } from './gacha/GachaEngine';
 
 // ─── Replay & Determinism ─────────────────────
 export { ReplayRecorder } from './replay/ReplayRecorder';
@@ -319,6 +320,7 @@ export type { RngStreamsSnapshot } from './simulation/RngStreamManager';
 export {
   SimulationSession,
   createSimulationSession,
+  createStateCodec,
 } from './simulation/SimulationSession';
 export type {
   SessionWorldSerializer,
@@ -355,6 +357,11 @@ export type {
   SessionReplayResult,
   SessionReplayRecorderOptions,
 } from './simulation/SessionReplay';
+export { SessionReconciler } from './simulation/SessionReconciler';
+export type {
+  SessionReconcilerOptions,
+  SessionReconcileResult,
+} from './simulation/SessionReconciler';
 export {
   DEFAULT_CANONICAL_LIMITS,
   compareCodePoint,
@@ -374,6 +381,7 @@ export {
   SessionPatchLog,
   computePatchOps,
   applySessionPatch,
+  applyPatchToCheckpoint,
 } from './serialization/SessionPatch';
 export type {
   PatchOpType,

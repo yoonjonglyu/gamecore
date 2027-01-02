@@ -60,10 +60,16 @@ export type {
   SessionReplayResult,
   SessionReplayRecorderOptions,
 } from '../simulation/SessionReplay';
+export { SessionReconciler } from '../simulation/SessionReconciler';
+export type {
+  SessionReconcilerOptions,
+  SessionReconcileResult,
+} from '../simulation/SessionReconciler';
 export {
   SessionPatchLog,
   computePatchOps,
   applySessionPatch,
+  applyPatchToCheckpoint,
 } from '../serialization/SessionPatch';
 export type {
   PatchOpType,

@@ -9,7 +9,7 @@ description: >-
   and audio/VFX cue protocols), or integrating with React/Canvas/Node.js/Godot/Wasm.
 ---
 
-# GameCore Framework Skill (v1.3.0)
+# GameCore Framework Skill (v1.4.0)
 
 This skill guides the design, implementation, and extension of games built on the **GameCore** framework (`ryuis-gamecore` package).
 
@@ -313,4 +313,51 @@ import { CombatSystem } from 'ryuis-gamecore/combat';
 
 const diff = WorldInspector.diffWorlds(serverWorld, clientWorld);
 console.log(diff.equal, diff.changedEntities);
+```
+
+### T. 엄격 결정론 세션 · 예측 롤백 · 증분 머클 해싱 · 표준 코덱 (`v1.4.0`)
+```ts
+import {
+  createSimulationSession,
+  createStateCodec,
+  SessionReconciler,
+  SessionPatchLog,
+  SessionReplayRecorder,
+  verifySessionReplay,
+  BehaviorTreeMemory,
+  TurnSystem,
+  StatsComponent,
+} from 'ryuis-gamecore';
+
+const turnSys = new TurnSystem();
+const btMem = new BehaviorTreeMemory();
+const session = createSimulationSession<{ hit: { id: number; dmg: number } }>({
+  seed: 'match-42',
+  clock: { mode: 'turn' },
+  incrementalHashing: true,      // 10,000+ 엔티티 버킷 머클 증분 해싱
+  phaseStructuralIsolation: true, // 단계 경계 구조 변경 격리
+  systems: [
+    {
+      system: turnSys,
+      spec: { id: 'turn', phase: 'decision', requires: [], after: [], reads: ['turn'], writes: ['turn'], state: { codec: 'turn-v1' } },
+      codec: createStateCodec('turn-v1', turnSys),
+    },
+  ],
+  commands: {
+    hit: {
+      handler: (p, ctx) => {
+        ctx.edit(p.id, StatsComponent, (s) => { s.hp = Math.max(0, s.hp - p.dmg); });
+        ctx.emitFact('hit', { id: p.id, dmg: p.dmg }); // 커밋 성공 시에만 일괄 발행
+      },
+    },
+  },
+});
+
+const reconciler = new SessionReconciler(session, {
+  onConfirmedFacts: (facts) => console.log('Confirmed:', facts),
+});
+const log = new SessionPatchLog({ sessionId: 'room-1' });
+const recorder = new SessionReplayRecorder();
+recorder.start(session);
+void [btMem, log, reconciler, verifySessionReplay];
 ```

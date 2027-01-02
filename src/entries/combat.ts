@@ -53,9 +53,9 @@ export type {
 export { ConstraintChecker, globalConstraintChecker } from '../constraints/ConstraintChecker';
 export type { CustomHandler } from '../constraints/ConstraintChecker';
 export { CombatSystem } from '../systems/CombatSystem';
-export type { CombatSystemOptions } from '../systems/CombatSystem';
+export type { CombatSystemOptions, CombatSystemState } from '../systems/CombatSystem';
 export { SkillSystem } from '../systems/SkillSystem';
-export type { UseSkillRequest, CanCastResult, CastSkillResult } from '../systems/SkillSystem';
+export type { UseSkillRequest, CanCastResult, CastSkillResult, SkillSystemState } from '../systems/SkillSystem';
 export { SkillEffectExecutor } from '../skills/SkillEffectExecutor';
 export type { SkillEffectContext, SkillEffectHandler } from '../skills/SkillEffectExecutor';
 export type {

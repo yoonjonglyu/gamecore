@@ -1,6 +1,6 @@
 {
   "name": "ryuis-gamecore",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Headless universal game state & simulation core engine. Zero-dependency pure TypeScript. ECS, EventBus, deterministic PRNG, stat pipeline, pluggable combat, spatial hash, dialogue, FOV, behavior tree, gacha, hierarchy & delta-sync.",
   "type": "module",
   "sideEffects": false,
@@ -150,6 +150,7 @@
     "bench:matrix": "tsx benchmarks/simulation_matrix.bench.ts",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/verify-entrypoints.mjs && tsc --ignoreConfig --strict --noEmit --target ES2022 --module NodeNext scripts/check-exports.mts",
+    "verify:tarball": "node scripts/verify-tarball.mjs",
     "prepublishOnly": "tsc --noEmit && vitest run && pnpm run build && pnpm run smoke"
   },
   "devDependencies": {

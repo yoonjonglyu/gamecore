@@ -5,7 +5,7 @@ export type { Tile } from '../spatial/GridMap';
 export { GridPathfinder } from '../spatial/GridPathfinding';
 export type { GridCoord, PathfindingOptions, PathResult, HeuristicType } from '../spatial/GridPathfinding';
 export { MovementSystem } from '../spatial/MovementSystem';
-export type { MoveRequest } from '../spatial/MovementSystem';
+export type { MoveRequest, MovementSystemState } from '../spatial/MovementSystem';
 export { SpatialHashGrid } from '../spatial/SpatialHashGrid';
 export type { SpatialObject, SpatialNeighbor, SpatialHashGridOptions } from '../spatial/SpatialHashGrid';
 export { SpatialHashGrid3D } from '../spatial/SpatialHashGrid3D';

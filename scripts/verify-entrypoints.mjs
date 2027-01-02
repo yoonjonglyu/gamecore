@@ -121,11 +121,17 @@ const identityChecks = [
   ['./spatial', 'sampleRenderFrame3D'],
   ['./core', 'World'],
   ['./core', 'SimulationSession'],
+  ['./core', 'SessionReconciler'],
+  ['./core', 'SessionReplayRecorder'],
+  ['./core', 'createStateCodec'],
   ['./combat', 'CombatSystem'],
   ['./spatial', 'SpatialHashGrid'],
   ['./serialization', 'SnapshotBuffer'],
   ['./serialization', 'SessionPatchLog'],
+  ['./serialization', 'SessionReconciler'],
+  ['./serialization', 'applyPatchToCheckpoint'],
   ['./ai', 'BehaviorTreeRunner'],
+  ['./ai', 'BehaviorTreeMemory'],
   ['./data', 'DataValidator'],
 ];
 

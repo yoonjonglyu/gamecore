@@ -160,7 +160,10 @@ export function computePatchOps(
       continue;
     }
 
-    // 사전 계산된 엔티티 시그니처가 같으면 태그/컴포넌트 비교를 완전히 건너뛴다.
+    // 사전 계산된 엔티티 참조 또는 시그니처가 같으면 태그/컴포넌트 비교를 완전히 건너뛴다.
+    if (prevEnt === nextEnt) {
+      continue;
+    }
     if (baseSigs && targetSigs && baseSigs.get(id) === targetSigs.get(id)) {
       continue;
     }
@@ -276,6 +279,41 @@ export class SessionPatchLog {
    * 세션의 현재 확정 체크포인트를 이력에 기록하고 보존 상한(틱·바이트)을 적용한다.
    */
   record(session: SimulationSession<any, any>): Checkpoint {
+    if (typeof (session as any)._captureIncrementalPatchEntry === 'function') {
+      const inc = (session as any)._captureIncrementalPatchEntry() as
+        | {
+            tick: number;
+            stateHash: string;
+            checkpoint: Checkpoint;
+            byteSize: number;
+            entityMap: Map<number, SerializedEntity>;
+            entitySignatures: Map<number, string>;
+          }
+        | undefined;
+      if (inc) {
+        for (const t of Array.from(this._history.keys())) {
+          if (t >= inc.tick) {
+            const old = this._history.get(t)!;
+            this._totalBytes -= old.byteSize;
+            this._history.delete(t);
+          }
+        }
+        this._history.set(inc.tick, {
+          tick: inc.tick,
+          hash: inc.stateHash,
+          state: inc.checkpoint.state,
+          checkpoint: inc.checkpoint,
+          byteSize: inc.byteSize,
+          entityMap: inc.entityMap,
+          entitySignatures: inc.entitySignatures,
+        });
+        this._totalBytes += inc.byteSize;
+        this._latestTick = inc.tick;
+        this._enforceRetention();
+        return inc.checkpoint;
+      }
+    }
+
     let checkpoint: Checkpoint;
     let byteSize: number;
 
@@ -529,10 +567,11 @@ function applyValidatedPatch(
   }
 
   const currentCp = session.captureCheckpoint();
+  const applied = applyPatchToCheckpoint(currentCp, patch, options);
+  if (!applied.ok) return applied;
+
   const currentTick = currentCp.state.tick;
   const currentHash = currentCp.stateHash;
-
-  // 이미 검증 완료된 목표 상태면 무시
   if (currentTick === patch.tick && currentHash === patch.hash) {
     return {
       ok: true,
@@ -540,6 +579,75 @@ function applyValidatedPatch(
       tick: currentTick,
       hash: currentHash,
     };
+  }
+
+  const restored = session.restoreCheckpoint(applied.checkpoint, { restoreHostResume: false });
+  if (!restored.ok) {
+    return {
+      ok: false,
+      code: 'restore_failed',
+      needsCheckpoint: true,
+      message: restored.message,
+    };
+  }
+
+  return {
+    ok: true,
+    status: 'applied',
+    tick: patch.tick,
+    hash: applied.checkpoint.stateHash,
+  };
+}
+
+/**
+ * 기준 체크포인트에 SessionPatch를 순수 적용·검증해 차기 체크포인트를 반환한다.
+ * 라이브 세션을 건드리지 않으므로 SessionReconciler의 확정 상태 전진에 사용된다.
+ */
+export function applyPatchToCheckpoint(
+  base: Checkpoint,
+  patch: SessionPatch,
+  options?: {
+    expectedSessionId?: string;
+    limits?: CanonicalLimits;
+    computeStateHash?: (manifestId: string, clock: Checkpoint['clock'], state: SessionState) => { ok: true; value: string } | { ok: false; message: string };
+  },
+):
+  | { readonly ok: true; readonly checkpoint: Checkpoint }
+  | { readonly ok: false; readonly code: ApplyPatchErrorCode; readonly needsCheckpoint: boolean; readonly message: string } {
+  if (!patch || typeof patch !== 'object' || typeof patch.session !== 'string') {
+    return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: 'Patch must be an object' };
+  }
+  if (options?.expectedSessionId !== undefined && patch.session !== options.expectedSessionId) {
+    return {
+      ok: false,
+      code: 'session_mismatch',
+      needsCheckpoint: true,
+      message: `Session ID mismatch: expected '${options.expectedSessionId}', got '${String(patch.session)}'`,
+    };
+  }
+  if (patch.manifestId !== base.manifestId) {
+    return {
+      ok: false,
+      code: 'manifest_mismatch',
+      needsCheckpoint: true,
+      message: `Manifest mismatch: expected '${base.manifestId}', got '${String(patch.manifestId)}'`,
+    };
+  }
+  if (patch.hashSchema !== 1) {
+    return {
+      ok: false,
+      code: 'invalid_patch',
+      needsCheckpoint: true,
+      message: `Unsupported patch hashSchema '${String(patch.hashSchema)}'`,
+    };
+  }
+
+  const currentCp = base;
+  const currentTick = currentCp.state.tick;
+  const currentHash = currentCp.stateHash;
+
+  if (currentTick === patch.tick && currentHash === patch.hash) {
+    return { ok: true, checkpoint: JSON.parse(JSON.stringify(currentCp)) as Checkpoint };
   }
 
   if (!Number.isSafeInteger(patch.tick) || patch.tick <= currentTick) {
@@ -561,7 +669,7 @@ function applyValidatedPatch(
   }
 
   if (!Array.isArray(patch.ops) || !patch.tail || patch.tail.tick !== patch.tick ||
-      !Number.isSafeInteger(patch.tail.nextEntityId) || patch.tail.nextEntityId < session.world.nextEntityId ||
+      !Number.isSafeInteger(patch.tail.nextEntityId) || patch.tail.nextEntityId < (stagedWorldNextId(currentCp.state.world) ?? 0) ||
       !Array.isArray(patch.tail.tasks) || !Array.isArray(patch.tail.internalInputs) ||
       !patch.tail.rng || !patch.tail.systems) {
     return {
@@ -748,15 +856,17 @@ function applyValidatedPatch(
     internalInputs: JSON.parse(JSON.stringify(patch.tail.internalInputs)),
   };
 
-  const hashRes = canonicalHash(
-    {
-      hashSchema: 1,
-      manifestId: session.manifestId,
-      clock: session.clock,
-      state: nextState,
-    },
-    options?.limits,
-  );
+  const hashRes = options?.computeStateHash
+    ? options.computeStateHash(currentCp.manifestId, currentCp.clock, nextState)
+    : canonicalHash(
+        {
+          hashSchema: 1,
+          manifestId: currentCp.manifestId,
+          clock: currentCp.clock,
+          state: nextState,
+        },
+        options?.limits,
+      );
   if (!hashRes.ok) {
     return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: hashRes.message };
   }
@@ -773,8 +883,8 @@ function applyValidatedPatch(
   const syntheticCheckpoint: Checkpoint = {
     format: 1,
     hashSchema: 1,
-    manifestId: session.manifestId,
-    clock: session.clock,
+    manifestId: currentCp.manifestId,
+    clock: currentCp.clock,
     state: nextState,
     stateHash: hashRes.value,
     ingress: {
@@ -784,20 +894,10 @@ function applyValidatedPatch(
     hostResume: currentCp.hostResume,
   };
 
-  const restored = session.restoreCheckpoint(syntheticCheckpoint, { restoreHostResume: false });
-  if (!restored.ok) {
-    return {
-      ok: false,
-      code: 'restore_failed',
-      needsCheckpoint: true,
-      message: restored.message,
-    };
-  }
+  return { ok: true, checkpoint: syntheticCheckpoint };
+}
 
-  return {
-    ok: true,
-    status: 'applied',
-    tick: patch.tick,
-    hash: hashRes.value,
-  };
+function stagedWorldNextId(world: Json): number | undefined {
+  const rec = world as unknown as SerializedWorld;
+  return rec && typeof rec.nextEntityId === 'number' ? rec.nextEntityId : undefined;
 }

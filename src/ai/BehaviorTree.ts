@@ -10,11 +10,91 @@
  * - 리프: Condition (조건 검사), Action (액션 실행)
  */
 
+import type { Json } from '../serialization/CanonicalCodec';
+
 export type NodeStatus = 'SUCCESS' | 'FAILURE' | 'RUNNING';
+
+export type BehaviorTreeMemoryState = Record<string, Record<string, Json>>;
+
+/**
+ * 불변 BehaviorTree 정의를 다중 에이전트가 공유할 때
+ * 에이전트별 실행 메모리·반복 카운터를 분리·직렬화하는 메모리 저장소.
+ */
+export class BehaviorTreeMemory {
+  private _agents: Map<string, Map<string, Json>> = new Map();
+
+  private _key(agentId: number | string): string {
+    return String(agentId);
+  }
+
+  get<T extends Json = Json>(agentId: number | string, key: string, defaultValue?: T): T | undefined {
+    const store = this._agents.get(this._key(agentId));
+    if (!store || !store.has(key)) return defaultValue;
+    return store.get(key) as T;
+  }
+
+  set(agentId: number | string, key: string, value: Json): this {
+    const ak = this._key(agentId);
+    let store = this._agents.get(ak);
+    if (!store) {
+      store = new Map();
+      this._agents.set(ak, store);
+    }
+    store.set(key, value);
+    return this;
+  }
+
+  delete(agentId: number | string, key: string): boolean {
+    const store = this._agents.get(this._key(agentId));
+    if (!store) return false;
+    const deleted = store.delete(key);
+    if (store.size === 0) this._agents.delete(this._key(agentId));
+    return deleted;
+  }
+
+  clearAgent(agentId: number | string): void {
+    this._agents.delete(this._key(agentId));
+  }
+
+  clear(): void {
+    this._agents.clear();
+  }
+
+  exportState(): BehaviorTreeMemoryState {
+    const out: BehaviorTreeMemoryState = {};
+    const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    const agentIds = Array.from(this._agents.keys()).sort(cmp);
+    for (const id of agentIds) {
+      const store = this._agents.get(id)!;
+      const entry: Record<string, Json> = {};
+      const keys = Array.from(store.keys()).sort(cmp);
+      for (const k of keys) {
+        entry[k] = JSON.parse(JSON.stringify(store.get(k))) as Json;
+      }
+      out[id] = entry;
+    }
+    return out;
+  }
+
+  importState(state: BehaviorTreeMemoryState): void {
+    this._agents.clear();
+    if (!state || typeof state !== 'object') return;
+    for (const [id, entry] of Object.entries(state)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const store = new Map<string, Json>();
+      for (const [k, v] of Object.entries(entry)) {
+        store.set(k, JSON.parse(JSON.stringify(v)) as Json);
+      }
+      if (store.size > 0) this._agents.set(id, store);
+    }
+  }
+}
 
 export interface BTContext {
   blackboard?: any;
   delta?: number;
+  agentId?: number | string;
+  agentMemory?: BehaviorTreeMemory;
   [key: string]: any;
 }
 
@@ -104,24 +184,52 @@ export class InverterNode extends BTNode {
 export class RepeatNode extends BTNode {
   private _currentIteration = 0;
 
-  constructor(readonly child: BTNode, readonly count: number = 1) {
+  constructor(
+    readonly child: BTNode,
+    readonly count: number = 1,
+    readonly nodeId?: string,
+  ) {
     super();
+  }
+
+  get currentIteration(): number {
+    return this._currentIteration;
   }
 
   execute(context: BTContext): NodeStatus {
     const targetCount = Math.max(0, Math.floor(this.count));
-    while (this._currentIteration < targetCount) {
+    const useAgentMem =
+      Boolean(this.nodeId) &&
+      context.agentId !== undefined &&
+      context.agentMemory instanceof BehaviorTreeMemory;
+    const memKey = `__repeat:${this.nodeId}`;
+
+    let iter = useAgentMem
+      ? Number(context.agentMemory!.get(context.agentId!, memKey, 0) ?? 0)
+      : this._currentIteration;
+
+    const save = (next: number) => {
+      if (useAgentMem) {
+        if (next === 0) context.agentMemory!.delete(context.agentId!, memKey);
+        else context.agentMemory!.set(context.agentId!, memKey, next);
+      } else {
+        this._currentIteration = next;
+      }
+    };
+
+    while (iter < targetCount) {
       const status = this.child.execute(context);
       if (status === 'FAILURE') {
-        this._currentIteration = 0;
+        save(0);
         return 'FAILURE';
       }
       if (status === 'RUNNING') {
+        save(iter);
         return 'RUNNING';
       }
-      this._currentIteration++;
+      iter++;
     }
-    this._currentIteration = 0;
+    save(0);
     return 'SUCCESS';
   }
 

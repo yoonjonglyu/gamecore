@@ -51,6 +51,10 @@ export interface CastSkillResult {
   targetIds: number[];
 }
 
+export interface SkillSystemState {
+  pendingUses: UseSkillRequest[];
+}
+
 export class SkillSystem extends System<CoreEvents> {
   readonly query: ComponentType[] = [];
 
@@ -89,6 +93,26 @@ export class SkillSystem extends System<CoreEvents> {
   /** 외부에서 스킬 사용 요청 (큐에 등록하여 다음 update에서 실행) */
   useSkill(req: UseSkillRequest): void {
     this._pending.push(req);
+  }
+
+  get pendingCount(): number {
+    return this._pending.length;
+  }
+
+  clearPending(): void {
+    this._pending = [];
+  }
+
+  exportState(): SkillSystemState {
+    return {
+      pendingUses: JSON.parse(JSON.stringify(this._pending)) as UseSkillRequest[],
+    };
+  }
+
+  importState(state: SkillSystemState): void {
+    this._pending = Array.isArray(state?.pendingUses)
+      ? (JSON.parse(JSON.stringify(state.pendingUses)) as UseSkillRequest[])
+      : [];
   }
 
   onInit(): void {

@@ -67,7 +67,7 @@ describe('Stage 1 Core Bug Fixes & Determinism Guards', () => {
 
   it('CombatSystem preserves attacks queued inside listeners and avoids duplicate self-kill stats:died', () => {
     const world = new World({ seed: 'combat-q' });
-    const combat = new CombatSystem();
+    const combat = new CombatSystem({ random: world.random });
     world.addSystem(combat);
 
     const a = world.createEntity().add(new StatsComponent({ hp: 100, maxHp: 100, attack: 20, defense: 0 }));
@@ -77,11 +77,11 @@ describe('Stage 1 Core Bug Fixes & Determinism Guards', () => {
     world.bus.on('combat:damage', (ev) => {
       if (!triggered && ev.attackerId === a.id && ev.targetId === b.id) {
         triggered = true;
-        combat.requestAttack({ attackerId: b.id, targetId: a.id, baseDamage: 15 });
+        combat.requestAttack({ attackerId: b.id, targetId: a.id, baseDamage: 15, critChance: 0 });
       }
     });
 
-    combat.requestAttack({ attackerId: a.id, targetId: b.id, baseDamage: 20 });
+    combat.requestAttack({ attackerId: a.id, targetId: b.id, baseDamage: 20, critChance: 0 });
     world.update(16);
     expect(b.get(StatsComponent)!.hp).toBe(80);
     expect(a.get(StatsComponent)!.hp).toBe(100);

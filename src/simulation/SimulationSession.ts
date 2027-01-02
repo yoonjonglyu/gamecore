@@ -6,6 +6,7 @@
  */
 
 import { World, type ComponentSerializerLookup } from '../core/World';
+import { Component, type ComponentType } from '../core/Component';
 import { Entity } from '../core/Entity';
 import { EventBus, EventMap } from '../core/EventBus';
 import { System } from '../core/System';
@@ -155,6 +156,12 @@ export interface CommandContext<C extends ActionPayloadMap = ActionPayloadMap, E
   ): SessionResult;
   /** 현재 틱 커밋 성공 시에만 일괄 발행될 불변 결과(Fact)를 적재한다. */
   emitFact(type: string, payload?: Json): SessionResult;
+  /** 컴포넌트를 명시적으로 수정하고 증분 해시 더티 집합에 등록한다. */
+  edit<T extends Component>(
+    entityId: number,
+    type: ComponentType<T>,
+    mutator: (component: T, entity: Entity) => void,
+  ): boolean;
 }
 
 export type SessionCommandValidator<
@@ -320,6 +327,10 @@ export interface SimulationSessionOptions<
   phaseStructuralIsolation?: boolean;
   /** 틱 커밋 완료 후 일괄 발행되는 Fact 리스너 (선택) */
   onCommitFacts?: (facts: readonly SessionFact[]) => void;
+  /** 옵트인 엔티티 더티 트래킹 + 버킷 머클 해싱 모드 (기본값: false) */
+  incrementalHashing?: boolean;
+  /** 증분 해싱 버킷 크기 (기본값: 64, 양의 정수) */
+  hashBucketSize?: number;
 }
 
 function stripUndefinedStrict(value: unknown): unknown {
@@ -401,7 +412,22 @@ export class SimulationSession<
   private readonly _maxReceiptsPerActor: number;
   private readonly _limits?: CanonicalLimits;
   private readonly _phaseStructuralIsolation: boolean;
+  private readonly _incrementalHashing: boolean;
+  private readonly _hashBucketSize: number;
   private readonly _factListeners: Set<(facts: readonly SessionFact[]) => void> = new Set();
+
+  // 증분 버킷 머클 해시 캐시 (incrementalHashing: true 전용)
+  private _entityCache: Map<number, { entity: SerializedEntity; json: string; hash: string }> = new Map();
+  private _bucketHashes: Map<number, string> = new Map();
+  private _dirtyEntityIds: Set<number> = new Set();
+  private _removedSinceFlush: Set<number> = new Set();
+  private _dirtyAllEntities = true;
+  private _dirtyBlackboard = true;
+  private _cachedBlackboardJson = '{}';
+  private _cachedBlackboardObj: Record<string, Json> = {};
+  private _cachedWorldRootHash = '';
+  private _lastFlushedNextEntityId = -1;
+  private _suppressDirtyTracking = false;
 
   private _tick = 0;
   private _generation = 0;
@@ -434,6 +460,11 @@ export class SimulationSession<
     this._limits = Object.freeze({ ...options.limits });
     this.sessionId = options.sessionId ?? 'default';
     this._phaseStructuralIsolation = Boolean(options.phaseStructuralIsolation);
+    this._incrementalHashing = Boolean(options.incrementalHashing);
+    this._hashBucketSize =
+      Number.isSafeInteger(options.hashBucketSize) && options.hashBucketSize! >= 1
+        ? options.hashBucketSize!
+        : 64;
     if (options.onCommitFacts) {
       this._factListeners.add(options.onCommitFacts);
     }
@@ -501,6 +532,26 @@ export class SimulationSession<
       componentRegistry: this._serializer.registry,
     });
 
+    if (this._incrementalHashing) {
+      this.world.subscribe((_w, ev) => {
+        if (this._suppressDirtyTracking) return;
+        if (ev.type === 'entities_cleared' || ev.type === 'snapshot_restored') {
+          this._dirtyAllEntities = true;
+          this._dirtyBlackboard = true;
+        } else if (ev.type === 'entity_removed' && ev.entity) {
+          this._removedSinceFlush.add(ev.entity.id);
+          this._dirtyEntityIds.add(ev.entity.id);
+        } else if (ev.entity) {
+          this._dirtyEntityIds.add(ev.entity.id);
+        }
+      });
+      this.world.blackboard.subscribe(() => {
+        if (!this._suppressDirtyTracking) {
+          this._dirtyBlackboard = true;
+        }
+      });
+    }
+
     // 시스템 초기화 (컴파일된 순서대로 bus 주입)
     for (const spec of this.graph.ordered) {
       const entry = this._systemsById.get(spec.id)!;
@@ -550,6 +601,9 @@ export class SimulationSession<
       })),
       rngAlgorithm: 'pcg32-v1',
       ...(this._phaseStructuralIsolation ? { phaseStructuralIsolation: true } : {}),
+      ...(this._incrementalHashing
+        ? { incrementalHashing: true, hashBucketSize: this._hashBucketSize }
+        : {}),
     };
     const manifestHash = canonicalHash(manifestBasis, this._limits);
     if (!manifestHash.ok) {
@@ -619,6 +673,46 @@ export class SimulationSession<
     return () => {
       this._factListeners.delete(listener);
     };
+  }
+
+  get isIncrementalHashing(): boolean {
+    return this._incrementalHashing;
+  }
+
+  /**
+   * 컴포넌트를 명시적으로 수정하고 증분 해싱 더티 집합에 등록한다 (구조 캐시 무효화 없음).
+   */
+  edit<T extends Component>(
+    entityId: number,
+    type: ComponentType<T>,
+    mutator: (component: T, entity: Entity) => void,
+  ): boolean {
+    const entity = this.world.getEntity(entityId);
+    if (!entity || this.world.isPendingRemoval(entityId)) return false;
+    const comp = entity.get(type);
+    if (!comp) return false;
+    mutator(comp, entity);
+    if (this._incrementalHashing) {
+      this._dirtyEntityIds.add(entityId);
+    } else {
+      entity.notifyUpdated(type);
+    }
+    return true;
+  }
+
+  /**
+   * 직접 필드 수정 후 수동으로 엔티티를 증분 해싱 더티 집합에 등록한다.
+   */
+  markEntityDirty(entityId: number): void {
+    this._dirtyEntityIds.add(entityId);
+  }
+
+  /**
+   * 증분 해싱 캐시 전체를 무효화한다.
+   */
+  markAllDirty(): void {
+    this._dirtyAllEntities = true;
+    this._dirtyBlackboard = true;
   }
 
   /**
@@ -997,6 +1091,9 @@ export class SimulationSession<
    * 외부 미래 입력과 프레임 잔여량은 비교 해시에서 제외된다.
    */
   computeStateHash(): string {
+    if (this._incrementalHashing) {
+      return this._computeIncrementalStateHash();
+    }
     const state = this._buildStateSnapshot(false);
     const res = canonicalHash(
       {
@@ -1014,6 +1111,25 @@ export class SimulationSession<
   }
 
   /**
+   * @internal SessionReconciler가 표준/증분 해싱 모드 양쪽에서 동일한 해시 규칙을 쓰도록 제공한다.
+   */
+  _hashStateObject(manifestId: string, clock: Clock, state: SessionState, limits?: CanonicalLimits): { ok: true; value: string } | { ok: false; code: 'invalid_json'; path: string; message: string } {
+    if (this._incrementalHashing) {
+      const worldObj = state.world as unknown as SerializedWorld;
+      const rootRes = this._computeWorldRootFromSerialized(worldObj, limits ?? this._limits);
+      if (!rootRes.ok) {
+        return { ok: false, code: 'invalid_json', path: '$.state.world', message: rootRes.message };
+      }
+      const h = this._hashIncrementalBasis(manifestId, clock, state, rootRes.value, limits ?? this._limits);
+      if (!h.ok) return { ok: false, code: 'invalid_json', path: h.path, message: h.message };
+      return { ok: true, value: h.value };
+    }
+    const h = canonicalHash({ hashSchema: 1, manifestId, clock, state }, limits ?? this._limits);
+    if (!h.ok) return { ok: false, code: 'invalid_json', path: h.path, message: h.message };
+    return { ok: true, value: h.value };
+  }
+
+  /**
    * 월드, 예약 작업, 이름별 난수, 시스템 코덱 상태, 수신 이력, 미래 입력, 호스트 재개 상태를
    * 모두 포함한 완전 체크포인트를 캡처한다.
    */
@@ -1026,6 +1142,64 @@ export class SimulationSession<
    */
   _captureCheckpointWithMeta(): { checkpoint: Checkpoint; byteSize: number; stateHash: string } {
     if (this._faulted || this._busy) throw new Error('Checkpoint requires a committed session');
+
+    if (this._incrementalHashing) {
+      const { stateHash, worldObj } = this._captureIncrementalStateAndHash();
+      const state = this._buildNonWorldState();
+      const fullState: SessionState = {
+        ...state,
+        world: worldObj as unknown as Json,
+      };
+      const receiptWindow = this._exportReceiptWindow();
+      const future = [...this._futureInputs]
+        .sort(compareInputs)
+        .map((inp) => JSON.parse(JSON.stringify(inp)) as Input<ActionPayloadMap>);
+      const hostResume: HostResumeState = {
+        roundingErrorUs: this._roundingErrorUs,
+        remainderUs: this._remainderUs,
+        paused: this._paused,
+        speed: this._speed,
+      };
+      const ingress = { receiptWindow, future };
+      const maxBytes = this._limits?.maxBytes ?? DEFAULT_CANONICAL_LIMITS.maxBytes;
+      // Approximate exact size via cached entity json lengths + tail/ingress
+      let entitiesBytes = 0;
+      for (const entry of this._entityCache.values()) {
+        entitiesBytes += utf8ByteLength(entry.json) + 1;
+      }
+      const tailStr = canonicalStringify(
+        {
+          tick: fullState.tick,
+          nextTaskId: fullState.nextTaskId,
+          tasks: fullState.tasks,
+          rng: fullState.rng,
+          systems: fullState.systems,
+          disabledSystems: fullState.disabledSystems,
+          nextInternalSeq: fullState.nextInternalSeq,
+          internalInputs: fullState.internalInputs,
+          ingress,
+          hostResume,
+        },
+        this._limits,
+      );
+      if (!tailStr.ok) throw new Error(tailStr.message);
+      const totalBytes = entitiesBytes + utf8ByteLength(this._cachedBlackboardJson) + utf8ByteLength(tailStr.value) + 256;
+      if (totalBytes > maxBytes) {
+        throw new Error(`Serialized byte size (${totalBytes}) exceeds limit (${maxBytes})`);
+      }
+      const cp: Checkpoint = {
+        format: 1,
+        hashSchema: 1,
+        manifestId: this.manifestId,
+        clock: this.clock.mode === 'realtime' ? { mode: 'realtime', stepUs: this.clock.stepUs } : { mode: 'turn' },
+        state: fullState,
+        stateHash,
+        ingress,
+        hostResume,
+      };
+      return { checkpoint: cp, byteSize: totalBytes, stateHash };
+    }
+
     const state = this._buildStateSnapshot();
     const stateBasisStr = canonicalStringify(
       {
@@ -1100,6 +1274,82 @@ export class SimulationSession<
   }
 
   /**
+   * @internal SessionPatchLog가 증분 모드에서 미변경 엔티티 재직렬화 없이 이력을 기록하도록 제공한다.
+   */
+  _captureIncrementalPatchEntry():
+    | {
+        tick: number;
+        stateHash: string;
+        checkpoint: Checkpoint;
+        byteSize: number;
+        entityMap: Map<number, SerializedEntity>;
+        entitySignatures: Map<number, string>;
+      }
+    | undefined {
+    if (!this._incrementalHashing) return undefined;
+    if (this._faulted || this._busy) throw new Error('Checkpoint requires a committed session');
+    this._flushIncrementalCache();
+    const nonWorld = this._buildNonWorldState();
+    const hashRes = this._hashIncrementalBasis(
+      this.manifestId,
+      this.clock,
+      nonWorld,
+      this._cachedWorldRootHash,
+      this._limits,
+    );
+    if (!hashRes.ok) throw new Error(`[SimulationSession] Failed to hash state: ${hashRes.message}`);
+    const stateHash = hashRes.value;
+
+    const entityMap = new Map<number, SerializedEntity>();
+    const entitySignatures = new Map<number, string>();
+    const sortedIds = Array.from(this._entityCache.keys()).sort((a, b) => a - b);
+    const entities = new Array<SerializedEntity>(sortedIds.length);
+    let entitiesBytes = 0;
+    for (let i = 0; i < sortedIds.length; i++) {
+      const id = sortedIds[i];
+      const entry = this._entityCache.get(id)!;
+      entities[i] = entry.entity;
+      entityMap.set(id, entry.entity);
+      entitySignatures.set(id, entry.hash);
+      entitiesBytes += entry.json.length + 1;
+    }
+
+    const fullState: SessionState = {
+      ...nonWorld,
+      world: {
+        version: '1.0',
+        timestamp: 0,
+        nextEntityId: this.world.nextEntityId,
+        blackboard: this._cachedBlackboardObj,
+        entities,
+      } as unknown as Json,
+    };
+
+    const receiptWindow = this._exportReceiptWindow();
+    const future = [...this._futureInputs]
+      .sort(compareInputs)
+      .map((inp) => JSON.parse(JSON.stringify(inp)) as Input<ActionPayloadMap>);
+    const hostResume: HostResumeState = {
+      roundingErrorUs: this._roundingErrorUs,
+      remainderUs: this._remainderUs,
+      paused: this._paused,
+      speed: this._speed,
+    };
+    const byteSize = entitiesBytes + this._cachedBlackboardJson.length + 512;
+    const cp: Checkpoint = {
+      format: 1,
+      hashSchema: 1,
+      manifestId: this.manifestId,
+      clock: this.clock.mode === 'realtime' ? { mode: 'realtime', stepUs: this.clock.stepUs } : { mode: 'turn' },
+      state: fullState,
+      stateHash,
+      ingress: { receiptWindow, future },
+      hostResume,
+    };
+    return { tick: this._tick, stateHash, checkpoint: cp, byteSize, entityMap, entitySignatures };
+  }
+
+  /**
    * @internal RenderSnapshot3D 전용 경량 확정 상태 투영 입력 (ingress·전체 체크포인트 검증 생략).
    */
   _captureCommittedRenderInput(): {
@@ -1158,16 +1408,48 @@ export class SimulationSession<
       return { ok: false, code: 'restore_failed', needsCheckpoint: true, message: 'Patch apply requires a tick boundary' };
     }
     const activeLimits = options?.limits ?? this._limits;
-    const currentState = this._buildStateSnapshot(false);
-    const currentTick = currentState.tick;
-    const currentHashRes = canonicalHash(
-      { hashSchema: 1, manifestId: this.manifestId, clock: this.clock, state: currentState },
-      activeLimits,
-    );
-    if (!currentHashRes.ok) {
-      return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: currentHashRes.message };
+    let currentTick: number;
+    let currentHash: string;
+    let baseEntityCount: number;
+    let lookupBaseEntity: (id: number) => SerializedEntity | undefined;
+    let baseBoardObj: Record<string, Json>;
+
+    if (this._incrementalHashing) {
+      this._flushIncrementalCache();
+      currentTick = this._tick;
+      const nonWorld = this._buildNonWorldState();
+      const currentHashRes = this._hashIncrementalBasis(
+        this.manifestId,
+        this.clock,
+        nonWorld,
+        this._cachedWorldRootHash,
+        activeLimits,
+      );
+      if (!currentHashRes.ok) {
+        return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: currentHashRes.message };
+      }
+      currentHash = currentHashRes.value;
+      baseEntityCount = this._entityCache.size;
+      lookupBaseEntity = (id) => this._entityCache.get(id)?.entity;
+      baseBoardObj = { ...this._cachedBlackboardObj };
+    } else {
+      const currentState = this._buildStateSnapshot(false);
+      currentTick = currentState.tick;
+      const currentHashRes = canonicalHash(
+        { hashSchema: 1, manifestId: this.manifestId, clock: this.clock, state: currentState },
+        activeLimits,
+      );
+      if (!currentHashRes.ok) {
+        return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: currentHashRes.message };
+      }
+      currentHash = currentHashRes.value;
+      const bw = currentState.world as unknown as SerializedWorld;
+      const tempMap = new Map<number, SerializedEntity>();
+      for (const e of bw.entities ?? []) tempMap.set(e.id, e);
+      baseEntityCount = tempMap.size;
+      lookupBaseEntity = (id) => tempMap.get(id);
+      baseBoardObj = { ...((bw.blackboard ?? {}) as Record<string, Json>) };
     }
-    const currentHash = currentHashRes.value;
 
     if (currentTick === patch.tick && currentHash === patch.hash) {
       return { ok: true, status: 'already_at_target', tick: currentTick, hash: currentHash };
@@ -1205,19 +1487,22 @@ export class SimulationSession<
       return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: 'Patch ops or tail is missing' };
     }
 
-    const baseWorld = currentState.world as unknown as SerializedWorld;
     const entityMap = new Map<number, SerializedEntity>();
-    for (const e of baseWorld.entities ?? []) {
-      entityMap.set(e.id, e);
-    }
-    const board: Record<string, Json> = { ...((baseWorld.blackboard ?? {}) as Record<string, Json>) };
+    const board: Record<string, Json> = baseBoardObj;
     const touchedIds = new Set<number>();
     const removedIds = new Set<number>();
     const boardSetMap = new Map<string, Json>();
     const boardDeleteSet = new Set<string>();
 
+    const getExisting = (id: number): SerializedEntity | undefined => {
+      if (removedIds.has(id)) return undefined;
+      const local = entityMap.get(id);
+      if (local) return local;
+      return lookupBaseEntity(id);
+    };
+
     const cloneEntity = (id: number): SerializedEntity | undefined => {
-      const existing = entityMap.get(id);
+      const existing = getExisting(id);
       if (!existing) return undefined;
       if (!touchedIds.has(id)) {
         const cloned: SerializedEntity = {
@@ -1253,7 +1538,7 @@ export class SimulationSession<
 
       if (op.op === 'remove') {
         const id = Number(op.key);
-        if (!entityMap.has(id)) {
+        if (!getExisting(id)) {
           return { ok: false, code: 'missing_target', needsCheckpoint: true, message: `Cannot remove missing entity ${op.key}` };
         }
         entityMap.delete(id);
@@ -1261,7 +1546,7 @@ export class SimulationSession<
         removedIds.add(id);
       } else if (op.op === 'spawn') {
         const id = Number(op.key);
-        if (entityMap.has(id)) {
+        if (getExisting(id)) {
           return { ok: false, code: 'duplicate_spawn', needsCheckpoint: true, message: `Cannot spawn already-existing entity ${op.key}` };
         }
         if (id >= patch.tail.nextEntityId) {
@@ -1354,17 +1639,8 @@ export class SimulationSession<
       }
     }
 
-    const nextWorld: SerializedWorld = {
-      ...baseWorld,
-      timestamp: 0,
-      nextEntityId: patch.tail.nextEntityId,
-      blackboard: board,
-      entities: Array.from(entityMap.values()).sort((a, b) => a.id - b.id),
-    };
-
-    const nextState: SessionState = {
+    const nonWorldNext: Omit<SessionState, 'world'> = {
       tick: patch.tail.tick,
-      world: nextWorld as unknown as Json,
       nextTaskId: patch.tail.nextTaskId,
       nextInternalSeq: patch.tail.nextInternalSeq,
       disabledSystems: patch.tail.disabledSystems,
@@ -1374,21 +1650,127 @@ export class SimulationSession<
       internalInputs: JSON.parse(JSON.stringify(patch.tail.internalInputs)),
     };
 
-    const hashRes = canonicalHash(
-      { hashSchema: 1, manifestId: this.manifestId, clock: this.clock, state: nextState },
-      activeLimits,
-    );
-    if (!hashRes.ok) {
-      return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: hashRes.message };
+    let computedNextHash: string;
+    let stagedDigests: Map<number, { entity: SerializedEntity; json: string; hash: string }> | undefined;
+    let stagedBucketHashes: Map<number, string> | undefined;
+    let stagedBoardObj: Record<string, Json> | undefined;
+    let stagedBoardJson: string | undefined;
+    let stagedWorldRootHash: string | undefined;
+
+    const buildFullNextState = (): SessionState => {
+      const merged = new Map<number, SerializedEntity>();
+      if (this._incrementalHashing) {
+        for (const [id, entry] of this._entityCache.entries()) {
+          if (!removedIds.has(id)) merged.set(id, entry.entity);
+        }
+      } else {
+        for (const ent of this.world.entities) {
+          if (!this.world.isPendingRemoval(ent.id) && !removedIds.has(ent.id)) {
+            merged.set(ent.id, lookupBaseEntity(ent.id)!);
+          }
+        }
+      }
+      for (const [id, ent] of entityMap.entries()) {
+        merged.set(id, ent);
+      }
+      return {
+        ...nonWorldNext,
+        world: {
+          version: '1.0',
+          timestamp: 0,
+          nextEntityId: patch.tail.nextEntityId,
+          blackboard: board,
+          entities: Array.from(merged.values()).sort((a, b) => a.id - b.id),
+        } as unknown as Json,
+      };
+    };
+
+    if (this._incrementalHashing) {
+      try {
+        stagedDigests = new Map();
+        const dirtyBuckets = new Set<number>();
+        for (const id of removedIds) {
+          dirtyBuckets.add(Math.floor(id / this._hashBucketSize));
+        }
+        for (const id of touchedIds) {
+          const digest = this._digestSerializedEntity(entityMap.get(id)!, activeLimits);
+          stagedDigests.set(id, digest);
+          dirtyBuckets.add(Math.floor(id / this._hashBucketSize));
+        }
+        const overlayLookup = (id: number): { hash: string } | undefined => {
+          if (removedIds.has(id)) return undefined;
+          const sd = stagedDigests!.get(id);
+          if (sd) return sd;
+          return this._entityCache.get(id);
+        };
+        stagedBucketHashes = new Map(this._bucketHashes);
+        for (const bId of dirtyBuckets) {
+          const baseId = bId * this._hashBucketSize;
+          const endId = baseId + this._hashBucketSize;
+          let payload = '';
+          let count = 0;
+          for (let id = baseId; id < endId; id++) {
+            const entry = overlayLookup(id);
+            if (!entry) continue;
+            if (count > 0) payload += '\n';
+            payload += id + ':' + entry.hash;
+            count++;
+          }
+          if (count === 0) stagedBucketHashes.delete(bId);
+          else stagedBucketHashes.set(bId, sha256(payload));
+        }
+        const boardChanged = boardSetMap.size > 0 || boardDeleteSet.size > 0;
+        if (boardChanged) {
+          const cb = canonicalizeJson(board, activeLimits);
+          if (!cb.ok) return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: cb.message };
+          const bs = canonicalStringify(cb.value, activeLimits);
+          if (!bs.ok) return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: bs.message };
+          stagedBoardObj = cb.value as Record<string, Json>;
+          stagedBoardJson = bs.value;
+        } else {
+          stagedBoardObj = this._cachedBlackboardObj;
+          stagedBoardJson = this._cachedBlackboardJson;
+        }
+        stagedWorldRootHash = this._combineBucketRoot(
+          stagedBucketHashes,
+          patch.tail.nextEntityId,
+          stagedBoardJson,
+        );
+        const hr = this._hashIncrementalBasis(
+          this.manifestId,
+          this.clock,
+          nonWorldNext,
+          stagedWorldRootHash,
+          activeLimits,
+        );
+        if (!hr.ok) return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: hr.message };
+        computedNextHash = hr.value;
+      } catch (err: any) {
+        return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: String(err?.message ?? err) };
+      }
+    } else {
+      const nextState = buildFullNextState();
+      const hashRes = canonicalHash(
+        { hashSchema: 1, manifestId: this.manifestId, clock: this.clock, state: nextState },
+        activeLimits,
+      );
+      if (!hashRes.ok) {
+        return { ok: false, code: 'invalid_patch', needsCheckpoint: true, message: hashRes.message };
+      }
+      computedNextHash = hashRes.value;
     }
-    if (hashRes.value !== patch.hash) {
+
+    if (computedNextHash !== patch.hash) {
       return {
         ok: false,
         code: 'hash_mismatch',
         needsCheckpoint: true,
-        message: `Resulting state hash '${hashRes.value}' does not match patch hash '${patch.hash}'`,
+        message: `Resulting state hash '${computedNextHash}' does not match patch hash '${patch.hash}'`,
       };
     }
+
+    const nextState = nonWorldNext as SessionState;
+    const hashRes = { ok: true as const, value: computedNextHash };
 
     // 외과적 경로 가능 여부 판별 (변경 엔티티 비율 <= 50% && registry가 deserializeComponent 지원)
     const reg = this._serializer.registry as
@@ -1397,15 +1779,16 @@ export class SimulationSession<
     const totalChanged = touchedIds.size + removedIds.size;
     const canSurgical =
       (totalChanged === 0 || (reg !== undefined && typeof reg.deserializeComponent === 'function')) &&
-      totalChanged <= Math.max(8, Math.floor((baseWorld.entities?.length ?? 0) * 0.5));
+      totalChanged <= Math.max(8, Math.floor(baseEntityCount * 0.5));
 
     if (!canSurgical) {
+      const fullNextState = buildFullNextState();
       const syntheticCheckpoint: Checkpoint = {
         format: 1,
         hashSchema: 1,
         manifestId: this.manifestId,
         clock: this.clock,
-        state: nextState,
+        state: fullNextState,
         stateHash: hashRes.value,
         ingress: {
           receiptWindow: this._exportReceiptWindow(),
@@ -1552,11 +1935,27 @@ export class SimulationSession<
       this.world.scheduler.clear();
       this._systemQueryCache.clear();
       this._queryStructureVersion = -1;
+      if (this._incrementalHashing && stagedDigests && stagedBucketHashes && stagedWorldRootHash !== undefined) {
+        for (const id of removedIds) this._entityCache.delete(id);
+        for (const [id, digest] of stagedDigests.entries()) this._entityCache.set(id, digest);
+        this._bucketHashes = stagedBucketHashes;
+        this._cachedBlackboardObj = stagedBoardObj!;
+        this._cachedBlackboardJson = stagedBoardJson!;
+        this._cachedWorldRootHash = stagedWorldRootHash;
+        this._lastFlushedNextEntityId = patch.tail.nextEntityId;
+        this._dirtyEntityIds.clear();
+        this._removedSinceFlush.clear();
+        this._dirtyAllEntities = false;
+        this._dirtyBlackboard = false;
+      }
       this._faulted = false;
       this._lastError = undefined;
       this._generation += 1;
+      this._suppressDirtyTracking = true;
       try { this.world.notifyChange({ type: 'snapshot_restored' }); } catch {
         // Observer failure cannot roll back an already committed restore.
+      } finally {
+        this._suppressDirtyTracking = false;
       }
       return { ok: true, status: 'applied', tick: patch.tick, hash: hashRes.value };
     } finally {
@@ -1654,15 +2053,17 @@ export class SimulationSession<
     }
 
     // 2. 해시 무결성 검증 (mutation 전!)
-    const expectedHashRes = canonicalHash(
-      {
-        hashSchema: cp.hashSchema,
-        manifestId: cp.manifestId,
-        clock: cp.clock,
-        state: cp.state,
-      },
-      this._limits,
-    );
+    const expectedHashRes = this._incrementalHashing
+      ? this._hashStateObject(cp.manifestId, cp.clock, cp.state, this._limits)
+      : canonicalHash(
+          {
+            hashSchema: cp.hashSchema,
+            manifestId: cp.manifestId,
+            clock: cp.clock,
+            state: cp.state,
+          },
+          this._limits,
+        );
     if (!expectedHashRes.ok) {
       return {
         ok: false,
@@ -1844,14 +2245,22 @@ export class SimulationSession<
     // Round-trip the staged data before binding any live objects. A matching wire hash
     // alone cannot detect an unknown component silently skipped by a reader.
     const tasks = scratchTasks.exportState();
-    const staged = canonicalHash({
-      hashSchema: cp.hashSchema, manifestId: this.manifestId, clock: this.clock,
-      state: {
-        tick: cp.state.tick, world: this._serializeWorld(scratchWorld), ...tasks,
-        rng: scratchRng.exportState(), systems: systemsState, disabledSystems: disabled, nextInternalSeq: nextSeq,
-        internalInputs: [...cp.state.internalInputs].sort(compareInputs),
-      },
-    }, this._limits);
+    const stagedState: SessionState = {
+      tick: cp.state.tick,
+      world: this._serializeWorld(scratchWorld),
+      ...tasks,
+      rng: scratchRng.exportState(),
+      systems: systemsState,
+      disabledSystems: disabled,
+      nextInternalSeq: nextSeq,
+      internalInputs: [...cp.state.internalInputs].sort(compareInputs),
+    };
+    const staged = this._incrementalHashing
+      ? this._hashStateObject(this.manifestId, this.clock, stagedState, this._limits)
+      : canonicalHash({
+          hashSchema: cp.hashSchema, manifestId: this.manifestId, clock: this.clock,
+          state: stagedState,
+        }, this._limits);
     if (!staged.ok || staged.value !== cp.stateHash || Object.keys(systemsState).length !== this._codecsBySystemId.size) {
       return invalid('Checkpoint failed staged round trip');
     }
@@ -1908,6 +2317,15 @@ export class SimulationSession<
     this.world.scheduler.clear();
     this._systemQueryCache.clear();
     this._queryStructureVersion = -1;
+    if (this._incrementalHashing) {
+      this._dirtyAllEntities = true;
+      this._dirtyBlackboard = true;
+      this._dirtyEntityIds.clear();
+      this._removedSinceFlush.clear();
+      this._entityCache.clear();
+      this._bucketHashes.clear();
+      this._lastFlushedNextEntityId = -1;
+    }
     this._faulted = false;
     this._lastError = undefined;
     this._generation += 1;
@@ -2187,6 +2605,7 @@ export class SimulationSession<
         return { ok: true };
       },
       emitFact: (type, payload = null) => this.emitFact(type, payload),
+      edit: (entityId, type, mutator) => this.edit(entityId, type, mutator),
     };
   }
 
@@ -2270,6 +2689,329 @@ export class SimulationSession<
   private _getRegisteredTaskHandlers(): string[] {
     return this._tasks.handlerNames();
   }
+
+  // ──────────────────────────────────────────────
+  // 증분 버킷 머클 해싱 (incrementalHashing: true 전용)
+  // ──────────────────────────────────────────────
+
+  private _buildNonWorldState(): Omit<SessionState, 'world'> {
+    const taskState = this._tasks.exportState();
+    const systems: Record<string, Json> = {};
+    for (const sysId of Array.from(this._codecsBySystemId.keys()).sort(compareCodePoint)) {
+      const codec = this._codecsBySystemId.get(sysId)!;
+      const exported = canonicalizeJson(codec.exportState(), this._limits);
+      if (!exported.ok) {
+        throw new Error(`[SimulationSession] Codec '${codec.id}' exported non-canonical data: ${exported.message}`);
+      }
+      systems[sysId] = exported.value;
+    }
+    return {
+      tick: this._tick,
+      nextTaskId: taskState.nextTaskId,
+      tasks: taskState.tasks,
+      rng: this.rng.exportState(),
+      systems,
+      disabledSystems: [...this._systemsById.keys()]
+        .filter((id) => !this._systemsById.get(id)!.system.enabled)
+        .sort(compareCodePoint),
+      nextInternalSeq: this._internalSeq,
+      internalInputs: [...this._internalInputs]
+        .sort(compareInputs)
+        .map((i) => JSON.parse(JSON.stringify(i)) as Input<ActionPayloadMap>),
+    };
+  }
+
+  private _serializeSingleEntity(ent: Entity): SerializedEntity {
+    const components: SerializedEntity['components'] = [];
+    const reg = this._serializer.registry;
+    for (const comp of ent.allComponents) {
+      const serialized = reg?.serializeComponent(comp);
+      if (!serialized) {
+        throw new Error('Missing component codec for entity ' + ent.id + '. Supply a complete session serializer.');
+      }
+      components.push({
+        type: serialized.type,
+        data: stripUndefinedStrict(serialized.data) as Record<string, unknown>,
+      });
+    }
+    if (components.length !== ent.allComponents.length) {
+      throw new Error('Missing component codec for entity ' + ent.id + '. Supply a complete session serializer.');
+    }
+    components.sort((a, b) => compareCodePoint(a.type, b.type));
+    const tags = Array.from(ent.tags).sort(compareCodePoint);
+    return { id: ent.id, tags, components };
+  }
+
+  private _digestSerializedEntity(
+    ent: SerializedEntity,
+    limits?: CanonicalLimits,
+  ): { entity: SerializedEntity; json: string; hash: string } {
+    const normalized: SerializedEntity = {
+      id: ent.id,
+      tags: [...ent.tags].sort(compareCodePoint),
+      components: [...ent.components].sort((a, b) => compareCodePoint(a.type, b.type)),
+    };
+    const jsonRes = canonicalStringify(normalized, limits ?? this._limits);
+    if (!jsonRes.ok) {
+      throw new Error(`[SimulationSession] Failed to canonicalize entity ${ent.id}: ${jsonRes.message}`);
+    }
+    const json = jsonRes.value;
+    return {
+      entity: Object.freeze(normalized) as SerializedEntity,
+      json,
+      hash: sha256(json),
+    };
+  }
+
+  private _recomputeBucketHash(
+    bucketId: number,
+    cache: Map<number, { hash: string }>,
+  ): string | undefined {
+    const baseId = bucketId * this._hashBucketSize;
+    const endId = baseId + this._hashBucketSize;
+    // Scan only IDs inside the bucket range when cache is large? Better: collect matching keys cleanly.
+    const items: Array<[number, string]> = [];
+    if (cache.size <= this._hashBucketSize * 2) {
+      for (const [id, entry] of cache.entries()) {
+        if (id >= baseId && id < endId) items.push([id, entry.hash]);
+      }
+      items.sort((a, b) => a[0] - b[0]);
+    } else {
+      for (let id = baseId; id < endId; id++) {
+        const entry = cache.get(id);
+        if (entry) items.push([id, entry.hash]);
+      }
+    }
+    if (items.length === 0) return undefined;
+    let payload = '';
+    for (let i = 0; i < items.length; i++) {
+      if (i > 0) payload += '\n';
+      payload += items[i][0] + ':' + items[i][1];
+    }
+    return sha256(payload);
+  }
+
+  private _combineBucketRoot(
+    bucketHashes: Map<number, string>,
+    nextEntityId: number,
+    blackboardJson: string,
+  ): string {
+    const bucketIds = Array.from(bucketHashes.keys()).sort((a, b) => a - b);
+    let payload = '';
+    for (let i = 0; i < bucketIds.length; i++) {
+      const bId = bucketIds[i];
+      payload += 'b' + bId + ':' + bucketHashes.get(bId)! + '\n';
+    }
+    payload += 'next:' + nextEntityId + '\nbb:' + blackboardJson;
+    return sha256(payload);
+  }
+
+  private _flushIncrementalCache(): void {
+    if (this.world.scheduler.activeCount) {
+      throw new Error('Use session tasks instead of world callbacks');
+    }
+    const dirtyBuckets = new Set<number>();
+    let structureChanged = false;
+
+    if (this._dirtyAllEntities) {
+      this._entityCache.clear();
+      this._bucketHashes.clear();
+      const buckets = new Map<number, Array<[number, string]>>();
+      for (const ent of this.world.entities) {
+        if (this.world.isPendingRemoval(ent.id)) continue;
+        const ser = this._serializeSingleEntity(ent);
+        const digest = this._digestSerializedEntity(ser);
+        this._entityCache.set(ent.id, digest);
+        const bId = Math.floor(ent.id / this._hashBucketSize);
+        let arr = buckets.get(bId);
+        if (!arr) {
+          arr = [];
+          buckets.set(bId, arr);
+        }
+        arr.push([ent.id, digest.hash]);
+      }
+      for (const [bId, arr] of buckets.entries()) {
+        arr.sort((a, b) => a[0] - b[0]);
+        let payload = '';
+        for (let i = 0; i < arr.length; i++) {
+          if (i > 0) payload += '\n';
+          payload += arr[i][0] + ':' + arr[i][1];
+        }
+        this._bucketHashes.set(bId, sha256(payload));
+      }
+      this._dirtyAllEntities = false;
+      this._dirtyEntityIds.clear();
+      this._removedSinceFlush.clear();
+      structureChanged = true;
+    } else if (this._dirtyEntityIds.size > 0 || this._removedSinceFlush.size > 0) {
+      for (const id of this._removedSinceFlush) {
+        this._dirtyEntityIds.add(id);
+      }
+      for (const id of this._dirtyEntityIds) {
+        const bId = Math.floor(id / this._hashBucketSize);
+        const ent = this.world.getEntity(id);
+        if (!ent || this.world.isPendingRemoval(id)) {
+          if (this._entityCache.delete(id)) {
+            dirtyBuckets.add(bId);
+            structureChanged = true;
+          }
+          continue;
+        }
+        const ser = this._serializeSingleEntity(ent);
+        const digest = this._digestSerializedEntity(ser);
+        const prev = this._entityCache.get(id);
+        if (!prev || prev.hash !== digest.hash) {
+          this._entityCache.set(id, digest);
+          dirtyBuckets.add(bId);
+          structureChanged = true;
+        }
+      }
+      this._dirtyEntityIds.clear();
+      this._removedSinceFlush.clear();
+
+      for (const bId of dirtyBuckets) {
+        const bh = this._recomputeBucketHash(bId, this._entityCache);
+        if (bh === undefined) {
+          this._bucketHashes.delete(bId);
+        } else {
+          this._bucketHashes.set(bId, bh);
+        }
+      }
+    }
+
+    if (this._dirtyBlackboard) {
+      const rawBoard = this.world.blackboard.toRecord();
+      const canonBoard = canonicalizeJson(rawBoard, this._limits);
+      if (!canonBoard.ok) throw new Error(canonBoard.message);
+      const boardJsonRes = canonicalStringify(canonBoard.value, this._limits);
+      if (!boardJsonRes.ok) throw new Error(boardJsonRes.message);
+      this._cachedBlackboardObj = canonBoard.value as Record<string, Json>;
+      this._cachedBlackboardJson = boardJsonRes.value;
+      this._dirtyBlackboard = false;
+      structureChanged = true;
+    }
+
+    if (structureChanged || this._lastFlushedNextEntityId !== this.world.nextEntityId || !this._cachedWorldRootHash) {
+      this._lastFlushedNextEntityId = this.world.nextEntityId;
+      this._cachedWorldRootHash = this._combineBucketRoot(
+        this._bucketHashes,
+        this.world.nextEntityId,
+        this._cachedBlackboardJson,
+      );
+    }
+  }
+
+  private _computeWorldRootFromSerialized(
+    worldObj: SerializedWorld,
+    limits?: CanonicalLimits,
+  ): { ok: true; value: string } | { ok: false; message: string } {
+    try {
+      const buckets = new Map<number, Array<[number, string]>>();
+      for (const ent of worldObj.entities ?? []) {
+        const digest = this._digestSerializedEntity(ent, limits);
+        const bId = Math.floor(ent.id / this._hashBucketSize);
+        let arr = buckets.get(bId);
+        if (!arr) {
+          arr = [];
+          buckets.set(bId, arr);
+        }
+        arr.push([ent.id, digest.hash]);
+      }
+      const bucketHashes = new Map<number, string>();
+      for (const [bId, arr] of buckets.entries()) {
+        arr.sort((a, b) => a[0] - b[0]);
+        let payload = '';
+        for (let i = 0; i < arr.length; i++) {
+          if (i > 0) payload += '\n';
+          payload += arr[i][0] + ':' + arr[i][1];
+        }
+        bucketHashes.set(bId, sha256(payload));
+      }
+      const boardRes = canonicalStringify(worldObj.blackboard ?? {}, limits);
+      if (!boardRes.ok) return { ok: false, message: boardRes.message };
+      const root = this._combineBucketRoot(bucketHashes, worldObj.nextEntityId ?? 0, boardRes.value);
+      return { ok: true, value: root };
+    } catch (err: any) {
+      return { ok: false, message: String(err?.message ?? err) };
+    }
+  }
+
+  private _hashIncrementalBasis(
+    manifestId: string,
+    clock: Clock,
+    nonWorld: Omit<SessionState, 'world'>,
+    worldRootHash: string,
+    limits?: CanonicalLimits,
+  ) {
+    return canonicalHash(
+      {
+        hashSchema: 1,
+        manifestId,
+        clock,
+        worldRootHash,
+        tick: nonWorld.tick,
+        nextTaskId: nonWorld.nextTaskId,
+        tasks: nonWorld.tasks,
+        rng: nonWorld.rng,
+        systems: nonWorld.systems,
+        disabledSystems: nonWorld.disabledSystems,
+        nextInternalSeq: nonWorld.nextInternalSeq,
+        internalInputs: nonWorld.internalInputs,
+      },
+      limits ?? this._limits,
+    );
+  }
+
+  private _computeIncrementalStateHash(): string {
+    this._flushIncrementalCache();
+    const nonWorld = this._buildNonWorldState();
+    const res = this._hashIncrementalBasis(
+      this.manifestId,
+      this.clock,
+      nonWorld,
+      this._cachedWorldRootHash,
+      this._limits,
+    );
+    if (!res.ok) {
+      throw new Error(`[SimulationSession] Failed to hash state: ${res.message}`);
+    }
+    return res.value;
+  }
+
+  private _captureIncrementalStateAndHash(): { stateHash: string; worldObj: SerializedWorld } {
+    const stateHash = this._computeIncrementalStateHash();
+    const sortedIds = Array.from(this._entityCache.keys()).sort((a, b) => a - b);
+    const entities = new Array<SerializedEntity>(sortedIds.length);
+    for (let i = 0; i < sortedIds.length; i++) {
+      entities[i] = JSON.parse(this._entityCache.get(sortedIds[i])!.json) as SerializedEntity;
+    }
+    return {
+      stateHash,
+      worldObj: {
+        version: '1.0',
+        timestamp: 0,
+        nextEntityId: this.world.nextEntityId,
+        blackboard: JSON.parse(this._cachedBlackboardJson) as Record<string, Json>,
+        entities,
+      },
+    };
+  }
+}
+
+/**
+ * `exportState()` / `importState()` 쌍을 가진 서브시스템을 `SystemStateCodec`으로 감싸는 1줄 헬퍼.
+ */
+export function createStateCodec<S>(
+  id: string,
+  target: { exportState(): S; importState(state: S): void },
+  validateState?: (state: Json) => true | string,
+): SystemStateCodec<Json> {
+  return {
+    id,
+    exportState: () => target.exportState() as unknown as Json,
+    importState: (state: Json) => target.importState(state as unknown as S),
+    ...(validateState ? { validateState } : {}),
+  };
 }
 
 /**

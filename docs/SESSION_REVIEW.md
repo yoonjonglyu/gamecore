@@ -81,3 +81,11 @@ pnpm run smoke
    - `1,000 entities` (`0%` / `1%` / `10%` mut): `step p50` `33.92 → 17.66 ms` / `33.40 → 11.73 ms` / `26.37 → 12.84 ms`, `patch p50` `149.37 → 31.07 ms` / `148.90 → 22.46 ms` / `124.79 → 26.06 ms` (**4.8×–6.6×** faster).
    - `10,000 entities` (`0%` / `1%` / `10%` / `100%` mut): completed full patch round-trip without hitting default limits (`limits` + `maxHistoryBytes` configured in benchmark; `Patch KB` `0.5 / 12.4 / 120.5 / 1210.4 KB`, `Checkpoint KB` `2146–2166 KB`).
    - `benchmarks/core.bench.ts`: `queryEntities` `26,615 ops/s`, `SpatialHashGrid.queryRadius` `62,275 ops/s`, `World.hash()` `701 ops/s`, `WorldDiffer.createDelta()` `1,925 ops/s`, `CommandBus + FixedStepRunner.step(1)` `62,698 ops/s`.
+
+## 6. v1.4.0 summary (2027-01-02)
+
+- Added `SessionReconciler` + `applyPatchToCheckpoint` for confirmed-vs-predicted rollback/replay and confirmed-only fact delivery.
+- Added `createStateCodec()` and standard `exportState()`/`importState()` support across `BehaviorTreeMemory` (plus per-agent `RepeatNode` counters), `DialogueSession` (no `onEnter` replay on restore), `GachaEngine`, `CombatSystem`, `SkillSystem`, and `MovementSystem`.
+- Added opt-in `incrementalHashing: true` (bucket Merkle root hashing + `ctx.edit()` + cached `SessionPatchLog` record + O(K + B) surgical patch verification): on 10,000 entities, `0%` mut `step p50` dropped `182.77 → 0.04 ms` (**4,458×**) and `1%` mut `step p50` / `patch p50` dropped `172.03 → 2.46 ms` (**70×**) / `347.68 → 2.71 ms` (**128×**).
+- Added signature/JSON caching to `WorldDiffer` (`2,238 ops/s` on 100 entities).
+- Added offline tarball verification (`pnpm run verify:tarball`), wired `verify:examples`, `verify:3d`, and `verify:tarball` into CI, synced skills to `v1.4.0`, and verified **39 test files / 325 tests**, 8-entrypoint smoke + NodeNext declarations, 10,000-tick 3D golden trace, and packed tarball install.

@@ -43,3 +43,12 @@ jobs:
 
       - name: Smoke Test ESM & CJS Bundles
         run: pnpm run smoke
+
+      - name: Verify Browser Samples
+        run: pnpm run verify:examples
+
+      - name: Verify 3D Verification World
+        run: pnpm run verify:3d
+
+      - name: Verify Packed Tarball
+        run: pnpm run verify:tarball

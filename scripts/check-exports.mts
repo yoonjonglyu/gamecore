@@ -1,10 +1,10 @@
 // NodeNext must resolve both declaration graphs through public exports.
-import { createSimulationSession } from 'ryuis-gamecore/core';
-import { WorldSerializer } from 'ryuis-gamecore/serialization';
+import { createSimulationSession, SessionReconciler, SessionReplayRecorder, createStateCodec } from 'ryuis-gamecore/core';
+import { WorldSerializer, applyPatchToCheckpoint } from 'ryuis-gamecore/serialization';
 import { captureRenderSnapshot3D, sampleRenderFrame3D } from 'ryuis-gamecore/spatial';
 import { StatsComponent } from 'ryuis-gamecore/combat';
 import { DataManager } from 'ryuis-gamecore/data';
-import { BehaviorTreeRunner } from 'ryuis-gamecore/ai';
+import { BehaviorTreeRunner, BehaviorTreeMemory } from 'ryuis-gamecore/ai';
 import { useWorld } from 'ryuis-gamecore/react';
 import { SimulationSession } from 'ryuis-gamecore';
 
@@ -17,7 +17,8 @@ session.submit({ actor: 'a', tick: 1, seq: 1, type: 'move', payload: { x: 2 } })
 // @ts-expect-error the action key constrains the payload
 session.submit({ actor: 'a', tick: 1, seq: 2, type: 'move', payload: { x: 'bad' } });
 sampleRenderFrame3D(undefined, captureRenderSnapshot3D(session, 'test', () => undefined), 1);
-void [DataManager, BehaviorTreeRunner, useWorld];
+const btMem = new BehaviorTreeMemory();
+void [DataManager, BehaviorTreeRunner, useWorld, SessionReconciler, SessionReplayRecorder, createStateCodec, applyPatchToCheckpoint, btMem];
 
 type Cjs0 = typeof import("ryuis-gamecore", { with: { "resolution-mode": "require" } });
 type Cjs1 = typeof import("ryuis-gamecore/core", { with: { "resolution-mode": "require" } });

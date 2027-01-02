@@ -7,8 +7,9 @@ export {
   ConditionNode,
   ActionNode,
   BehaviorTreeRunner,
+  BehaviorTreeMemory,
 } from '../ai/BehaviorTree';
-export type { NodeStatus, BTContext, BTConditionFn, BTActionFn } from '../ai/BehaviorTree';
+export type { NodeStatus, BTContext, BTConditionFn, BTActionFn, BehaviorTreeMemoryState } from '../ai/BehaviorTree';
 export { FSMComponent } from '../components/FSMComponent';
 export type { StateConfig, StateTransitionRule, FSMSerializedState } from '../components/FSMComponent';
 export { FSMSystem } from '../systems/FSMSystem';
@@ -18,4 +19,5 @@ export type {
   DialogueChoice,
   DialogueContext,
   DialogueTreeData,
+  DialogueSessionState,
 } from '../dialogue/DialogueTreeEngine';

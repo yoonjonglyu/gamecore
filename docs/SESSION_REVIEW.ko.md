@@ -81,3 +81,11 @@ pnpm run smoke
    - `1,000` 엔티티 (`0%` / `1%` / `10%` 변경): `step p50` `33.92 → 17.66 ms` / `33.40 → 11.73 ms` / `26.37 → 12.84 ms`, `patch p50` `149.37 → 31.07 ms` / `148.90 → 22.46 ms` / `124.79 → 26.06 ms` (**4.8×–6.6×** 단축).
    - `10,000` 엔티티 (`0%` / `1%` / `10%` / `100%` 변경): 벤치마크에서 `limits`·`maxHistoryBytes` 지정 후 전체 패치 왕복 완주(`Patch KB` `0.5 / 12.4 / 120.5 / 1210.4 KB`, `Checkpoint KB` `2146–2166 KB`).
    - `benchmarks/core.bench.ts`: `queryEntities` `26,615 ops/s`, `SpatialHashGrid.queryRadius` `62,275 ops/s`, `World.hash()` `701 ops/s`, `WorldDiffer.createDelta()` `1,925 ops/s`, `CommandBus + FixedStepRunner.step(1)` `62,698 ops/s`.
+
+## 6. v1.4.0 요약 (2027-01-02)
+
+- `SessionReconciler` 및 `applyPatchToCheckpoint`를 추가해 확정·예측 해시 분리, fast-path 예측 일치, 오예측 시 롤백·미확인 입력 재적용, 확정 Fact 1회 전달을 구현했습니다.
+- `createStateCodec()` 헬퍼와 `BehaviorTreeMemory`(에이전트별 `RepeatNode` 카운터 분리), `DialogueSession`(복원 시 `onEnter` 미재실행), `GachaEngine`, `CombatSystem`, `SkillSystem`, `MovementSystem`의 표준 `exportState()`/`importState()`를 추가했습니다.
+- 옵트인 `incrementalHashing: true`(버킷 머클 루트 해싱 + `ctx.edit()` + `SessionPatchLog` 캐시 재사용 + O(K + B) 외과적 패치 검증)를 구현해 10,000 엔티티 기준 `0%` 변경 `step p50`가 `182.77 → 0.04 ms` (**4,458×**), `1%` 변경 `step p50` / `patch p50`가 `172.03 → 2.46 ms` (**70×**) / `347.68 → 2.71 ms` (**128×**)로 단축되었습니다.
+- `WorldDiffer` 시그니처/블랙보드 캐싱으로 처리량을 `2,238 ops/s`로 끌어올렸습니다.
+- 오프라인 tarball 검증(`pnpm run verify:tarball`)과 CI(`verify:examples`, `verify:3d`, `verify:tarball`)를 보강하고 스킬 문서를 `v1.4.0`으로 동기화했으며, **39개 테스트 파일 / 325개 테스트**, 8개 진입점·NodeNext 선언, 10,000틱 3D 골든 트레이스, tarball 설치 검증을 모두 통과했습니다.

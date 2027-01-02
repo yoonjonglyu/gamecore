@@ -49,6 +49,10 @@ export interface PityState {
   isGuaranteedPickup: boolean;
 }
 
+export interface GachaEngineState {
+  pity: Record<string, PityState>;
+}
+
 export interface GachaResultEntry {
   itemId: string | number;
   tier: string;
@@ -215,6 +219,41 @@ export class GachaEngine {
   importPityState(data: Record<string, PityState>): void {
     for (const [k, v] of Object.entries(data)) {
       this._pityStates.set(k, { ...v });
+    }
+  }
+
+  /**
+   * 체크포인트 직렬화를 위해 등록된 모든 풀의 천장 상태를 코드포인트 정렬하여 추출합니다.
+   */
+  exportState(): GachaEngineState {
+    const pity: Record<string, PityState> = {};
+    const keys = Array.from(this._pityStates.keys()).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const k of keys) {
+      const s = this._pityStates.get(k)!;
+      pity[k] = { pityCount: s.pityCount, isGuaranteedPickup: s.isGuaranteedPickup };
+    }
+    return { pity };
+  }
+
+  /**
+   * 직렬화된 가챠 상태를 복원합니다. 롤백 오염을 막기 위해 등록된 풀을 초기화한 뒤 적용합니다.
+   */
+  importState(state: GachaEngineState): void {
+    for (const poolId of this._pools.keys()) {
+      this._pityStates.set(poolId, { pityCount: 0, isGuaranteedPickup: false });
+    }
+    for (const [k] of Array.from(this._pityStates.entries())) {
+      if (!this._pools.has(k)) {
+        this._pityStates.delete(k);
+      }
+    }
+    if (state?.pity && typeof state.pity === 'object') {
+      for (const [k, v] of Object.entries(state.pity)) {
+        this._pityStates.set(k, {
+          pityCount: v.pityCount,
+          isGuaranteedPickup: Boolean(v.isGuaranteedPickup),
+        });
+      }
     }
   }
 }

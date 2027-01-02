@@ -29,7 +29,7 @@ export { EntityFactory } from '../factory/EntityFactory';
 export type { CustomComponentHandler, FactoryContext } from '../factory/EntityFactory';
 export type { EntityBlueprint, SpawnOptions, BlueprintItemEntry } from '../factory/Blueprint';
 export { GachaEngine } from '../gacha/GachaEngine';
-export type { GachaPoolConfig, GachaTierDef, GachaResultEntry, PityState } from '../gacha/GachaEngine';
+export type { GachaPoolConfig, GachaTierDef, GachaResultEntry, PityState, GachaEngineState } from '../gacha/GachaEngine';
 export { OfflineProgressEngine } from '../idle/OfflineProgressEngine';
 export type {
   OfflineCalculateOptions,
