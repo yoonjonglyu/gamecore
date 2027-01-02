@@ -87,6 +87,16 @@
         "types": "./dist/entries/data.d.cts",
         "default": "./dist/data/index.cjs"
       }
+    },
+    "./net": {
+      "import": {
+        "types": "./dist/entries/net.d.ts",
+        "default": "./dist/net/index.js"
+      },
+      "require": {
+        "types": "./dist/entries/net.d.cts",
+        "default": "./dist/net/index.cjs"
+      }
     }
   },
   "repository": {

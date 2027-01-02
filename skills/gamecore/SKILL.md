@@ -361,3 +361,29 @@ const recorder = new SessionReplayRecorder();
 recorder.start(session);
 void [btMem, log, reconciler, verifySessionReplay];
 ```
+
+### U. 턴키 권위 멀티플레이어 룸 & 클라이언트 (`ryuis-gamecore/net`)
+```ts
+import {
+  AuthoritativeRoom,
+  ClientSessionAgent,
+  SimulatedNetworkLink,
+} from 'ryuis-gamecore/net';
+
+const link = new SimulatedNetworkLink({ seed: 'net', latencyMs: 40, dropRate: 0.1, wireEncode: true });
+const room = new AuthoritativeRoom({
+  sessionId: 'room-1',
+  session: serverSession,
+  transport: link.serverTransport,
+  recordReplay: true,
+});
+const agent = new ClientSessionAgent({
+  clientId: 'c1',
+  actor: 'player1',
+  session: clientSession,
+  transport: link.createClientTransport('c1'),
+  expectedSessionId: 'room-1',
+});
+agent.connect();
+link.flushAll();
+```

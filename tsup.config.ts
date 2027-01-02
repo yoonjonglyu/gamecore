@@ -10,6 +10,7 @@ export default defineConfig({
     'serialization/index': 'src/entries/serialization.ts',
     'ai/index': 'src/entries/ai.ts',
     'data/index': 'src/entries/data.ts',
+    'net/index': 'src/entries/net.ts',
   },
   format: ['esm', 'cjs'],
   dts: false,

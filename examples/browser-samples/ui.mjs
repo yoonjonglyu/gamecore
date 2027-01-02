@@ -1,6 +1,7 @@
 // Canvas / DOM are intentionally example-only; no runtime dependency beyond GameCore.
 import {makeDungeon,tiles} from './dungeon.mjs';
 import {makeArena} from './arena.mjs';
+import {makeNetSync} from './netsync.mjs';
 const $=id=>document.getElementById(id),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
 const colors={bg:'#0a131f',line:'#294057',floor:'#162b3d',mint:'#67f2c4',amber:'#f5a75c',sky:'#80b9e6',muted:'#7896b2',white:'#e6f2ff'};
 function rect(x,y,w,h,c,stroke){ctx.fillStyle=c;ctx.fillRect(x,y,w,h);if(stroke){ctx.strokeStyle=stroke;ctx.strokeRect(x+.5,y+.5,w-1,h-1)}}
@@ -48,9 +49,34 @@ function drawArena(s){
  const names=['EQUIP','MOVE','DELAY','PREDICT','REPLAY'];
  for(let i=0;i<5;i++){let x=54+i*176;rect(x,551,155,35,i<s.phase?'#214b4b':'#152638','#29445a');text(names[i],x+77,573,i<s.phase?colors.mint:colors.muted,12,'center',400)}
 }
+function drawNetSync(s){
+ base();text('AUTHORITATIVE ROOM  ·  WIRE ENCODED',40,44,colors.mint,14,'left',400);text('INCREMENTAL MERKLE / '+Math.round(s.condition.dropRate*100)+'% DROP',920,44,colors.muted,13,'right',400);
+ const lanes=[['server',colors.mint],['clientA',colors.sky],['clientB',colors.amber]];
+ for(const [i,[key,c]] of lanes.entries()){
+  const y=68+i*172,row=s[key];
+  rect(39,y,882,154,'#101f30','#294057');text(row.label,62,y+30,c,16);text('T'+String(row.tick).padStart(2,'0')+' · '+row.hash.slice(0,10),898,y+30,row.hash===s.server.hash?colors.mint:colors.amber,13,'right',400);
+  const x0=102,laneY=y+46;
+  for(let x=0;x<8;x++){rect(x0+x*94,laneY,94,58,x%2?'#1c3448':'#192f42','#29475c');text(x,x0+x*94+47,laneY+50,colors.muted,11,'center',400)}
+  unit(x0+row.aX*94+47,laneY+28,colors.sky,row.aHp<=0);unit(x0+row.bX*94+47,laneY+28,colors.amber,row.bHp<=0);
+  bar(62,y+122,200,7,row.aHp,100,colors.sky);text('A '+row.aHp,272,y+130,colors.sky,12,'left',400);
+  bar(640,y+122,200,7,row.bHp,100,colors.amber);text('B '+row.bHp,850,y+130,colors.amber,12,'left',400);
+  if(key!=='server')text('RB '+row.rollbacks+' · FP '+row.fastPath+' · RS '+row.resyncs,480,y+130,colors.muted,12,'center',400);
+ }
+}
 function put(id,v){$(id).textContent=v}
 function logs(s){$('log').replaceChildren(...s.log.slice().reverse().map(line=>{const li=document.createElement('li');li.textContent=line;return li}))}
-if(location.pathname==='/arena'){
+if(location.pathname==='/net-sync'){
+ let model=makeNetSync(),lossy=false;
+ function render(){const s=model.inspect();drawNetSync(s);put('mode',s.matched?'Converged':'Diverged');put('sync',s.matched?'Matched':'Diverged');$('sync').style.color=s.matched?colors.mint:colors.amber;put('ticks',s.server.tick+' / '+s.clientA.tick+' / '+s.clientB.tick);put('packets',s.net.sentPackets+' / '+s.net.droppedPackets);put('inflight',s.net.inFlightPackets+' / '+(s.net.sentBytes/1024).toFixed(1)+' KB');put('rollbacks',s.clientA.rollbacks+' / '+s.clientB.rollbacks);put('resyncs',(s.clientA.resyncs+s.clientB.resyncs)+' / '+(s.factsA+s.factsB));put('notice',s.log.at(-1));$('lossy').textContent=lossy?'Lossy: ON (30%)':'Toggle loss (30%)';logs(s);return s}
+ $('step').onclick=()=>{model.step();render()};
+ $('moveA').onclick=()=>{model.actA(1);render()};
+ $('moveB').onclick=()=>{model.actB(-1);render()};
+ $('strikeA').onclick=()=>{model.strikeA(15);render()};
+ $('lossy').onclick=()=>{lossy=!lossy;model.setNetwork(lossy?{latencyMs:60,jitterMs:30,dropRate:0.3,reorderRate:0.2,duplicateRate:0.1}:{latencyMs:0,jitterMs:0,dropRate:0,reorderRate:0,duplicateRate:0});render()};
+ $('flush').onclick=()=>{model.flush();render()};
+ $('reset').onclick=()=>{lossy=false;model=makeNetSync();render()};
+ window.sample={inspect:()=>model.inspect()};render();
+}else if(location.pathname==='/arena'){
  let model=makeArena(),timer=null;
  function render(){const s=model.inspect();drawArena(s);put('mode',s.label);put('ticks',s.server.tick+' / '+s.client.tick);put('sync',s.matched?'Matched':'Diverged');$('sync').style.color=s.matched?colors.mint:colors.amber;put('delta',s.deltaPatches+' / '+s.deltaBytes+' B');put('snapshot',s.snapshotBytes+' B');put('buffer',s.snapshots);put('replayed',s.replayed+' / '+s.cues);put('notice',s.log.at(-1));$('step').disabled=s.phase===5||Boolean(timer);$('auto').disabled=s.phase===5||Boolean(timer);logs(s);return s}
  $('step').onclick=()=>{model.step();render()};

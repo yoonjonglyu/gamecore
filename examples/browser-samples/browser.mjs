@@ -74,7 +74,7 @@ try {
   await screenshot('authority-lab');
   const final=await click('step');assert(final.matched&&final.rollback);assert.equal(final.replayed,1);assert.equal(final.cues,1);
   await screenshot('authority-reconciled');
-  for(const route of ['arena','dungeon']){
+  for(const route of ['arena','dungeon','net-sync']){
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
     await open(route);
     assert(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'));
@@ -82,14 +82,14 @@ try {
   await send('Emulation.setDeviceMetricsOverride',{width:1280,height:1000,deviceScaleFactor:1,mobile:false});
   await open('dungeon');
   async function nav(route,flag){
-    assert.equal(await evaluate("document.querySelectorAll('.sample-nav a').length"),3);
+    assert.equal(await evaluate("document.querySelectorAll('.sample-nav a').length"),4);
     await evaluate("document.querySelector('.sample-nav a[href=\"/"+route+"\"]').click(); true");
     for(let i=0;i<120;i++){if(await evaluate("location.pathname === '/"+route+"' && Boolean(window."+flag+")"))return;await delay(100)}
     throw Error('Navigation did not load '+route);
   }
-  await nav('arena','sample'); await nav('relay-yard','yard'); await nav('dungeon','sample');
+  await nav('arena','sample'); await nav('relay-yard','yard'); await nav('net-sync','sample'); await nav('dungeon','sample');
   await screenshot('linked-rune-vault');
-  console.log('Edge browser controls, save/replay, matching hashes, 390px layout and three-way navigation passed');
+  console.log('Edge browser controls, save/replay, matching hashes, 390px layout and four-way navigation passed');
   console.log(JSON.stringify({win,final},null,2));
 } finally {
   server.close();

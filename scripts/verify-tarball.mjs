@@ -51,9 +51,11 @@ try {
     const esmData = await import('ryuis-gamecore/data');
     const esmCombat = await import('ryuis-gamecore/combat');
     const esmSpatial = await import('ryuis-gamecore/spatial');
+    const esmNet = await import('ryuis-gamecore/net');
     const esmRoot = await import('ryuis-gamecore');
 
     const cjsCore = require('ryuis-gamecore/core');
+    const cjsNet = require('ryuis-gamecore/net');
     const cjsRoot = require('ryuis-gamecore');
 
     assert.equal(typeof esmCore.SessionReconciler, 'function');
@@ -64,8 +66,13 @@ try {
     assert.equal(typeof esmData.GachaEngine, 'function');
     assert.equal(typeof esmCombat.CombatSystem, 'function');
     assert.equal(typeof esmSpatial.captureRenderSnapshot3D, 'function');
+    assert.equal(typeof esmNet.AuthoritativeRoom, 'function');
+    assert.equal(typeof esmNet.ClientSessionAgent, 'function');
+    assert.equal(typeof esmNet.SimulatedNetworkLink, 'function');
     assert.equal(esmRoot.SessionReconciler, esmCore.SessionReconciler);
+    assert.equal(esmRoot.AuthoritativeRoom, esmNet.AuthoritativeRoom);
     assert.equal(cjsRoot.SessionReconciler, cjsCore.SessionReconciler);
+    assert.equal(cjsRoot.AuthoritativeRoom, cjsNet.AuthoritativeRoom);
 
     const session = esmCore.createSimulationSession({
       seed: 'tarball-check',

@@ -5,6 +5,7 @@ import { captureRenderSnapshot3D, sampleRenderFrame3D } from 'ryuis-gamecore/spa
 import { StatsComponent } from 'ryuis-gamecore/combat';
 import { DataManager } from 'ryuis-gamecore/data';
 import { BehaviorTreeRunner, BehaviorTreeMemory } from 'ryuis-gamecore/ai';
+import { AuthoritativeRoom, ClientSessionAgent, SimulatedNetworkLink } from 'ryuis-gamecore/net';
 import { useWorld } from 'ryuis-gamecore/react';
 import { SimulationSession } from 'ryuis-gamecore';
 
@@ -18,7 +19,8 @@ session.submit({ actor: 'a', tick: 1, seq: 1, type: 'move', payload: { x: 2 } })
 session.submit({ actor: 'a', tick: 1, seq: 2, type: 'move', payload: { x: 'bad' } });
 sampleRenderFrame3D(undefined, captureRenderSnapshot3D(session, 'test', () => undefined), 1);
 const btMem = new BehaviorTreeMemory();
-void [DataManager, BehaviorTreeRunner, useWorld, SessionReconciler, SessionReplayRecorder, createStateCodec, applyPatchToCheckpoint, btMem];
+const netLink = new SimulatedNetworkLink({ seed: 'types' });
+void [DataManager, BehaviorTreeRunner, useWorld, SessionReconciler, SessionReplayRecorder, createStateCodec, applyPatchToCheckpoint, btMem, AuthoritativeRoom, ClientSessionAgent, netLink];
 
 type Cjs0 = typeof import("ryuis-gamecore", { with: { "resolution-mode": "require" } });
 type Cjs1 = typeof import("ryuis-gamecore/core", { with: { "resolution-mode": "require" } });
@@ -28,6 +30,9 @@ type Cjs4 = typeof import("ryuis-gamecore/combat", { with: { "resolution-mode": 
 type Cjs5 = typeof import("ryuis-gamecore/data", { with: { "resolution-mode": "require" } });
 type Cjs6 = typeof import("ryuis-gamecore/ai", { with: { "resolution-mode": "require" } });
 type Cjs7 = typeof import("ryuis-gamecore/react", { with: { "resolution-mode": "require" } });
+type Cjs8 = typeof import("ryuis-gamecore/net", { with: { "resolution-mode": "require" } });
+declare const net: Cjs8;
+void net.AuthoritativeRoom;
 declare const core: Cjs1;
 declare const spatial: Cjs3;
 declare const serialization: Cjs2;

@@ -23,11 +23,12 @@ const nonReactChecks = [
   { subpath: './serialization', symbols: ['SnapshotBuffer', 'SaveManager', 'canonicalHash', 'SessionPatchLog'] },
   { subpath: './ai', symbols: ['BehaviorTreeRunner', 'DialogueSession', 'FSMSystem'] },
   { subpath: './data', symbols: ['DataManager', 'DataValidator', 'EntityFactory', 'GachaEngine'] },
+  { subpath: './net', symbols: ['AuthoritativeRoom', 'ClientSessionAgent', 'SimulatedNetworkLink', 'encodeWireMessage', 'decodeWireMessage'] },
 ];
 
 const allEntryKeys = Object.keys(pkg.exports);
-if (allEntryKeys.length < 8) {
-  throw new Error(`Expected at least 8 package exports, found ${allEntryKeys.length}`);
+if (allEntryKeys.length < 9) {
+  throw new Error(`Expected at least 9 package exports, found ${allEntryKeys.length}`);
 }
 
 const report = [];
@@ -133,6 +134,9 @@ const identityChecks = [
   ['./ai', 'BehaviorTreeRunner'],
   ['./ai', 'BehaviorTreeMemory'],
   ['./data', 'DataValidator'],
+  ['./net', 'AuthoritativeRoom'],
+  ['./net', 'ClientSessionAgent'],
+  ['./net', 'SimulatedNetworkLink'],
 ];
 
 for (const [subpath, sym] of identityChecks) {
@@ -144,8 +148,8 @@ for (const [subpath, sym] of identityChecks) {
   }
 }
 
-console.log('React isolation:', blocker ? 'resolution blocked for seven non-React imports' : 'cache check only');
-console.log('Entrypoint smoke test passed (8 exports, ESM/CJS, d.ts/d.cts, constructor identity):');
+console.log('React isolation:', blocker ? 'resolution blocked for eight non-React imports' : 'cache check only');
+console.log('Entrypoint smoke test passed (9 exports, ESM/CJS, d.ts/d.cts, constructor identity):');
 for (const row of report) {
   console.log(`  ${row.entry.padEnd(16)} ESM: ${String(row.esmBytes).padStart(7)} B | CJS: ${String(row.cjsBytes).padStart(7)} B`);
 }

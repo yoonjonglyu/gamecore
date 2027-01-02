@@ -300,6 +300,7 @@ See [Simulation Runtime Design](./docs/SIMULATION_DESIGN.md) ([한국어](./docs
 * **Session Change Tracking & Patch Convergence (`SessionPatchLog`, `applySessionPatch`)**: Per-session tick/byte-bounded history, per-consumer acknowledgement cursors (`ackConsumer`/`pullSync`), coalesced & revert-omitted patches with `tail` convergence (even on RNG/timer-only ticks), and automatic full-checkpoint fallback on cursor expiration or oversized patches.
 * **8-Entrypoint Verification & Modular `/core` Decoupling (`pnpm run smoke`)**: Validates all 8 package exports (ESM/CJS + `.d.ts`/`.d.cts`), non-React isolation, constructor identity across root and subpaths, and bundle sizes. `World` and `SimulationSession` accept injected serializers (`ComponentRegistry.createEmpty()`, `ComponentSerializerLookup`, `SessionWorldSerializer`) without statically pulling domain components into `ryuis-gamecore/core`.
 * **3D Spatial Hash Grid & Workload Matrix (`SpatialHashGrid3D`, `pnpm run bench:matrix`)**: Opt-in deterministic 3D spatial queries (`unit`, `coordinateSystem`, `(distanceSq, id)` tie-breaking) alongside a `100 / 1,000 / 10,000` entity × `0%–100%` mutation benchmark matrix (`benchmarks/simulation_matrix.bench.ts`).
+* **Turnkey Authoritative Multiplayer (`ryuis-gamecore/net`)**: 9th package entrypoint bundling `encodeWireMessage`/`decodeWireMessage`, `SimulatedNetworkLink` (deterministic latency/jitter/drop/reorder/duplicate), `AuthoritativeRoom` (manifest verification, actor-spoofing guard, rate limiting, late-join sync, replay recording), and `ClientSessionAgent` (prediction, fast-path/rollback, lost-ACK recovery). Demonstrated live in **`04 · Net Sync Lab`** (`/net-sync`).
 * **Runtime Extensions (`v1.4.0`)**: Opt-in `phaseStructuralIsolation`, transactional post-commit `SessionFact` delivery (`emitFact` / `subscribeFacts`), automatic `state: 'derived'` rebuild (`SpatialGridSystem.rebuildDerivedState`), `SessionReplayRecorder` / `verifySessionReplay`, **`SessionReconciler`** (fast-path prediction matching, rollback + unacked replay, confirmed-only fact delivery), **`createStateCodec()`** with built-in codecs (`TurnSystem`, `BehaviorTreeMemory` + per-agent `RepeatNode`, `DialogueSession`, `GachaEngine`, `CombatSystem`, `SkillSystem`, `MovementSystem`), and opt-in **`incrementalHashing: true` (Bucket Merkle)** with `ctx.edit()`.
 
 ### Choosing Between `GameWorldManager` and `SimulationSession`
@@ -330,7 +331,7 @@ See [Simulation Runtime Design](./docs/SIMULATION_DESIGN.md) ([한국어](./docs
 
 ## 🛠️ Testing & Verification
 
-GameCore includes a comprehensive test suite (325 tests across 39 suites) covering every subsystem:
+GameCore includes a comprehensive test suite (332 tests across 40 suites) covering every subsystem:
 
 ```bash
 # Run unit & integration tests

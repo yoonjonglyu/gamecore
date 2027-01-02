@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {makeDungeon} from './dungeon.mjs';
 import {makeArena} from './arena.mjs';
+import {makeNetSync} from './netsync.mjs';
 export function verify(){
  const d=makeDungeon();
  assert.equal(d.inspect().attack,15);
@@ -24,6 +25,14 @@ export function verify(){
  const final=trace[4];assert(final.matched&&final.rollback);
  assert.equal(final.replayed,1);assert.equal(final.cues,1);assert.equal(final.finalTick,4);
  assert(final.deltaPatches>0&&final.snapshotBytes>0);
- return {dungeon:{hash:victory.hash,saveHash:restored.hash,victory},arena:final};
+ const ns=makeNetSync();
+ ns.actA(1);ns.actB(-1);ns.step();
+ ns.setNetwork({latencyMs:60,jitterMs:30,dropRate:0.3,reorderRate:0.2,duplicateRate:0.1});
+ for(let i=0;i<4;i++){ns.actA(1);ns.strikeA(10);ns.actB(-1);ns.step(40);}
+ const netFinal=ns.flush();
+ assert(netFinal.matched,'Net Sync Lab failed to converge after packet loss');
+ assert.equal(netFinal.server.hash,netFinal.clientA.hash);
+ assert.equal(netFinal.server.hash,netFinal.clientB.hash);
+ return {dungeon:{hash:victory.hash,saveHash:restored.hash,victory},arena:final,netSync:{tick:netFinal.server.tick,hash:netFinal.server.hash,matched:netFinal.matched,sentPackets:netFinal.net.sentPackets,droppedPackets:netFinal.net.droppedPackets}};
 }
 const result=verify();assert.deepEqual(result,verify());console.log(JSON.stringify(result,null,2));
