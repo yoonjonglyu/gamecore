@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rift Crypt | RyuisGameCore</title><link rel="stylesheet" href="/sample.css">
+<main>
+<header>
+  <div><b>RyuisGameCore &nbsp; / &nbsp; 05</b><h1>Rift Crypt</h1><p>Hack &amp; Slash ARPG &nbsp; · &nbsp; SpatialHashGrid / DropTable / AffixGenerator / EquipmentSystem</p></div>
+  <div class="pill is-live" id="mode">Live · Auto</div>
+</header>
+<nav class="sample-nav" aria-label="GameCore samples"><a href="/dungeon">01 Rune Vault</a><a href="/arena">02 Authority Lab</a><a href="/relay-yard">03 Relay Yard</a><a href="/net-sync">04 Net Sync Lab</a><a href="/rift" aria-current="page">05 Rift Crypt</a><a href="/tag-action">06 Tag Action Trial</a></nav>
+<section class="stage-section">
+  <div class="canvas-wrap"><canvas width="960" height="600" aria-label="Live animated Rift Crypt ARPG arena with loot beams"></canvas></div>
+  <aside class="stage-aside">
+    <div class="hud-card">
+      <div class="hud-row"><label>Wave / slain</label><output id="wave"></output></div>
+      <div class="hud-row"><label>HP</label><span class="hud-val" id="vitals"></span></div>
+      <div class="mini-bar bar-mint"><span id="hpBar" style="width:100%"></span></div>
+      <div class="hud-row"><label>Barrier</label><span class="hud-val" id="barrierVal"></span></div>
+      <div class="mini-bar bar-sky"><span id="barBar" style="width:100%"></span></div>
+    </div>
+    <div class="hud-card">
+      <label>Combat stats</label>
+      <div class="stat-grid">
+        <div class="stat-cell"><span>ATK</span><strong id="statAtk">26</strong></div>
+        <div class="stat-cell"><span>CRIT</span><strong id="statCrit">15%</strong></div>
+        <div class="stat-cell"><span>LS</span><strong id="statLs">10%</strong></div>
+        <div class="stat-cell"><span>DEF</span><strong id="statDef">6</strong></div>
+      </div>
+    </div>
+    <div class="hud-card">
+      <div class="hud-row"><label>Equipped gear</label><span class="hud-val" id="lootInfo"></span></div>
+      <div class="gear-list" id="gear"></div>
+    </div>
+    <div class="hud-card">
+      <div class="hud-row"><label>World hash</label><span class="hash-mono" id="hash"></span></div>
+    </div>
+  </aside>
+</section>
+<div class="action-bar">
+  <div class="control-group">
+    <button class="primary" id="play">Pause</button>
+    <button id="autopilot" class="is-on">Auto-Pilot: ON</button>
+    <button id="step">Step</button>
+  </div>
+  <div class="control-group">
+    <div class="key-group" aria-label="Move">
+      <button id="north" aria-label="Move north">↑</button>
+      <button id="west" aria-label="Move west">←</button>
+      <button id="south" aria-label="Move south">↓</button>
+      <button id="east" aria-label="Move east">→</button>
+    </div>
+  </div>
+  <div class="control-group">
+    <button id="cleave" class="accent-mint">Whirlwind <kbd>Q</kbd></button>
+    <button id="fireball" class="accent-amber">Fireball <kbd>E</kbd></button>
+    <button id="barrier" class="accent-sky">Barrier <kbd>R</kbd></button>
+    <button id="loot" class="accent-violet">Loot &amp; Equip <kbd>F</kbd></button>
+    <button id="wave-btn">Next Wave</button>
+  </div>
+  <div class="control-group">
+    <button id="save">Save</button>
+    <button id="load" disabled>Resume</button>
+    <button id="reset">Reset</button>
+  </div>
+</div>
+<div class="hint-row"><span>Auto-Pilot runs live so you can watch AoE queries, affix loot beams &amp; auto-equip instantly. Press any key or skill to take manual control.</span><span id="notice"></span></div>
+<div class="log"><small>Combat &amp; loot log</small><ul id="log"></ul></div>
+</main>
+<script type="importmap">{"imports":{"ryuis-gamecore":"/dist/index.js"}}</script>
+<script type="module">import('./rift-view.mjs').catch(e=>{document.getElementById('notice').textContent=String(e);console.error(e)})</script>
+</html>

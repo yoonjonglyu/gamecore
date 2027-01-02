@@ -8,6 +8,12 @@
 | Turn-based RPG: ECS, combat, equipment, progression, checkpoint continuation. | Authority: command queues, delta sync, rollback and replay. | WebGL 2: spatial projection, collision, camera, animation, deterministic continuation. |
 | [Example source](examples/browser-samples/dungeon.mjs) · [Run locally](http://127.0.0.1:4174/dungeon) | [Example source](examples/browser-samples/arena.mjs) · [Run locally](http://127.0.0.1:4174/arena) | [Example source](examples/verification-3d/world.mjs) · [Run locally](http://127.0.0.1:4174/relay-yard) |
 
+| 04 · Net Sync Lab | 05 · Rift Crypt | 06 · Tag Action Trial |
+| :---: | :---: | :---: |
+| [![Net Sync Lab](docs/gamecore-net-sync.png)](examples/browser-samples/README.md) | [![Rift Crypt](docs/gamecore-rift-crypt.png)](examples/browser-samples/README.md) | [![Tag Action Trial](docs/gamecore-tag-action.png)](examples/browser-samples/README.md) |
+| Authoritative multiplayer: `AuthoritativeRoom`, packet loss, rollback & Bucket Merkle convergence. | Hack & slash ARPG: live 60fps Auto-Pilot, `SpatialHashGrid` AoE, affix loot beams & auto-equip. | Tag-action RPG: live 60fps Auto-Pilot, parry/dodge bullet-time, reactions & `GachaEngine`. |
+| [Example source](examples/browser-samples/netsync.mjs) · [Run locally](http://127.0.0.1:4174/net-sync) | [Example source](examples/browser-samples/rift.mjs) · [Run locally](http://127.0.0.1:4174/rift) | [Example source](examples/browser-samples/tagaction.mjs) · [Run locally](http://127.0.0.1:4174/tag-action) |
+
 In a source checkout, build and start the linked local gallery:
 
 ```sh
@@ -20,7 +26,7 @@ Or from an installed package:
 node node_modules/ryuis-gamecore/examples/browser-samples/serve.mjs
 ```
 
-The localhost links work only while the local server is running, not on GitHub itself. All three examples share navigation; their renderers are optional sample adapters, not core runtime dependencies. See [example guides 01/02](examples/browser-samples/README.md) and [03](examples/verification-3d/README.md).
+The localhost links work only while the local server is running, not on GitHub itself. All six examples share navigation; their renderers are optional sample adapters, not core runtime dependencies. See [example guides 01/02/04/05/06](examples/browser-samples/README.md) and [03](examples/verification-3d/README.md).
 
 [1.3.0 release review, checkpoint compatibility and 3D adapter example](docs/SESSION_REVIEW.md)
 
@@ -69,7 +75,7 @@ Traditional game logic is often entangled with rendering engines (Three.js, Pixi
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │ Data Injection & System Extensions
 ┌───────────────────────────────────▼────────────────────────────────────┐
-│                        ryuis-gamecore (Engine v1.3)                    │
+│                        ryuis-gamecore (Engine v1.4)                    │
 │                                                                        │
 │  ┌─────────────────────────┐  ┌─────────────────────────────────────┐  │
 │  │   GameWorldManager      │  │   SeededRandom (PCG32 PRNG)         │  │
@@ -266,7 +272,7 @@ console.log(result.completed, result.desynced); // true, false
 * **Static Validation (`data.validate()`)**: Detects broken `skillId`/`itemId`/`equipment` references, circular `StatPipeline` formulas, dangling dialogue targets, and invalid gacha pity configs at startup.
 * **Client Prediction Rollback (`SnapshotBuffer`)**: `snapshots.reconcile({ serverTick, serverState, serverHash, world, runner, unackedCommands })` confirms matching ticks or rolls back and replays unacknowledged commands cleanly.
 * **Read-Only Debug Diff (`WorldInspector`)**: `WorldInspector.inspectWorld(world)`, `WorldInspector.diffWorlds(worldA, worldB)`, and bounded event timeline logging.
-* **Tree-Shakeable Subpaths**: Import only what you need from `ryuis-gamecore/core`, `/combat`, `/spatial`, `/serialization`, `/ai`, `/data`, or `/react` (each with dual ESM/CJS bundles & NodeNext `.d.ts`/`.d.cts` declarations).
+* **Tree-Shakeable Subpaths**: Import only what you need from `ryuis-gamecore/core`, `/combat`, `/spatial`, `/serialization`, `/ai`, `/data`, `/net`, or `/react` (each with dual ESM/CJS bundles & NodeNext `.d.ts`/`.d.cts` declarations).
 
 ### Benchmarks (`pnpm run bench`)
 Measured on Node `v22.17.1` (`benchmarks/core.bench.ts`, hardware-dependent):
@@ -291,14 +297,14 @@ Measured on Node `v22.17.1` (`benchmarks/simulation_matrix.bench.ts`, hardware-d
 
 ---
 
-## 🚀 Opt-In Deterministic Simulation Runtime (v1.3.0)
+## 🚀 Opt-In Deterministic Simulation Runtime (v1.3 – v1.4)
 
 See [Simulation Runtime Design](./docs/SIMULATION_DESIGN.md) ([한국어](./docs/SIMULATION_DESIGN.ko.md)) for the full architecture specification.
 
 * **Clock & Phase Contract (`SimulationSession`, `compileSystemGraph`)**: Strict `realtime` (integer microsecond accumulator with `clampedUs`/`droppedSteps` reporting) vs. `turn` clock contract, static phase dependency graph compiler (`decision` → `resolve` → `movement` → `index`) rejecting cycles and unordered `read-write`/`write-write` conflicts, and canonical `(tick, actor, seq)` input sealing with bounded receipt-window deduplication.
 * **Complete Checkpoints & Atomic Restore (`DeterministicTaskScheduler`, `RngStreamManager`, `CanonicalCodec`)**: Serializable named-handler task scheduler, registration-order-independent named PCG32 streams, `TurnSystem.exportState()`/`importState()`, and isolated scratch-world validation before atomic checkpoint swap (leaving existing state and listeners untouched on failure).
 * **Session Change Tracking & Patch Convergence (`SessionPatchLog`, `applySessionPatch`)**: Per-session tick/byte-bounded history, per-consumer acknowledgement cursors (`ackConsumer`/`pullSync`), coalesced & revert-omitted patches with `tail` convergence (even on RNG/timer-only ticks), and automatic full-checkpoint fallback on cursor expiration or oversized patches.
-* **8-Entrypoint Verification & Modular `/core` Decoupling (`pnpm run smoke`)**: Validates all 8 package exports (ESM/CJS + `.d.ts`/`.d.cts`), non-React isolation, constructor identity across root and subpaths, and bundle sizes. `World` and `SimulationSession` accept injected serializers (`ComponentRegistry.createEmpty()`, `ComponentSerializerLookup`, `SessionWorldSerializer`) without statically pulling domain components into `ryuis-gamecore/core`.
+* **9-Entrypoint Verification & Modular `/core` Decoupling (`pnpm run smoke`)**: Validates all 9 package exports (ESM/CJS + `.d.ts`/`.d.cts`), non-React isolation, constructor identity across root and subpaths, and bundle sizes. `World` and `SimulationSession` accept injected serializers (`ComponentRegistry.createEmpty()`, `ComponentSerializerLookup`, `SessionWorldSerializer`) without statically pulling domain components into `ryuis-gamecore/core`.
 * **3D Spatial Hash Grid & Workload Matrix (`SpatialHashGrid3D`, `pnpm run bench:matrix`)**: Opt-in deterministic 3D spatial queries (`unit`, `coordinateSystem`, `(distanceSq, id)` tie-breaking) alongside a `100 / 1,000 / 10,000` entity × `0%–100%` mutation benchmark matrix (`benchmarks/simulation_matrix.bench.ts`).
 * **Turnkey Authoritative Multiplayer (`ryuis-gamecore/net`)**: 9th package entrypoint bundling `encodeWireMessage`/`decodeWireMessage`, `SimulatedNetworkLink` (deterministic latency/jitter/drop/reorder/duplicate), `AuthoritativeRoom` (manifest verification, actor-spoofing guard, rate limiting, late-join sync, replay recording), and `ClientSessionAgent` (prediction, fast-path/rollback, lost-ACK recovery). Demonstrated live in **`04 · Net Sync Lab`** (`/net-sync`).
 * **Runtime Extensions (`v1.4.0`)**: Opt-in `phaseStructuralIsolation`, transactional post-commit `SessionFact` delivery (`emitFact` / `subscribeFacts`), automatic `state: 'derived'` rebuild (`SpatialGridSystem.rebuildDerivedState`), `SessionReplayRecorder` / `verifySessionReplay`, **`SessionReconciler`** (fast-path prediction matching, rollback + unacked replay, confirmed-only fact delivery), **`createStateCodec()`** with built-in codecs (`TurnSystem`, `BehaviorTreeMemory` + per-agent `RepeatNode`, `DialogueSession`, `GachaEngine`, `CombatSystem`, `SkillSystem`, `MovementSystem`), and opt-in **`incrementalHashing: true` (Bucket Merkle)** with `ctx.edit()`.

@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tag Action Trial | RyuisGameCore</title><link rel="stylesheet" href="/sample.css">
+<main>
+<header>
+  <div><b>RyuisGameCore &nbsp; / &nbsp; 06</b><h1>Tag Action Trial</h1><p>Tag-Action RPG &nbsp; · &nbsp; Party Tag-In/Out / FSM Dodge &amp; Parry / Elemental Reactions / GachaEngine</p></div>
+  <div class="pill is-live" id="mode">Live · Auto</div>
+</header>
+<nav class="sample-nav" aria-label="GameCore samples"><a href="/dungeon">01 Rune Vault</a><a href="/arena">02 Authority Lab</a><a href="/relay-yard">03 Relay Yard</a><a href="/net-sync">04 Net Sync Lab</a><a href="/rift">05 Rift Crypt</a><a href="/tag-action" aria-current="page">06 Tag Action Trial</a></nav>
+<section class="stage-section">
+  <div class="canvas-wrap"><canvas width="960" height="600" aria-label="Live animated three-unit party fighting Obsidian Sentinel"></canvas></div>
+  <aside class="stage-aside">
+    <div class="hud-card">
+      <label>Active / FSM</label>
+      <output id="active"></output>
+    </div>
+    <div class="hud-card">
+      <label>Boss HP / stagger</label>
+      <output id="boss"></output>
+    </div>
+    <div class="hud-card">
+      <label>Burst / Tag / Ult</label>
+      <output id="gauges"></output>
+    </div>
+    <div class="hud-card">
+      <label>TimeScale · P / D / R</label>
+      <output id="combat"></output>
+    </div>
+    <div class="hud-card">
+      <div class="hud-row"><label>Summon banner</label><span class="hud-val" id="gacha"></span></div>
+      <div class="mini-bar bar-amber"><span id="pityBar" style="width:0%"></span></div>
+      <div class="pull-actions">
+        <button id="pull1">Summon ×1</button>
+        <button id="pull10" class="accent-amber">Summon ×10</button>
+      </div>
+      <div class="pull-chips" id="pullChips"></div>
+    </div>
+    <div class="hud-card">
+      <div class="hud-row"><label>World hash</label><span class="hash-mono" id="hash"></span></div>
+    </div>
+  </aside>
+</section>
+<div class="action-bar">
+  <div class="control-group">
+    <button class="primary" id="play">Pause</button>
+    <button id="autopilot" class="is-on">Auto-Pilot: ON</button>
+    <button id="step">Step</button>
+  </div>
+  <div class="control-group">
+    <button id="attack" class="accent-amber">Strike / Parry <kbd>J</kbd></button>
+    <button id="skill" class="accent-violet">Skill <kbd>E</kbd></button>
+    <button id="dodge" class="accent-mint">Dodge <kbd>K</kbd></button>
+    <button id="ult" class="accent-sky">Ultimate <kbd>R</kbd></button>
+  </div>
+  <div class="control-group">
+    <button id="swap1">1 Kael</button>
+    <button id="swap2">2 Nyx</button>
+    <button id="swap3">3 Sera</button>
+  </div>
+  <div class="control-group">
+    <button id="save">Save</button>
+    <button id="load" disabled>Resume</button>
+    <button id="reset">Reset</button>
+  </div>
+</div>
+<div class="hint-row"><span>Auto-Pilot showcases elemental reactions, Red-windup Perfect Dodge bullet-time &amp; Golden-ring Parry clashes. Press any key or button to play manually.</span><span id="notice"></span></div>
+<div class="log"><small>Combat &amp; summon log</small><ul id="log"></ul></div>
+</main>
+<script type="importmap">{"imports":{"ryuis-gamecore":"/dist/index.js"}}</script>
+<script type="module">import('./tagaction-view.mjs').catch(e=>{document.getElementById('notice').textContent=String(e);console.error(e)})</script>
+</html>

@@ -8,6 +8,12 @@
 | 턴제 RPG: ECS, 전투, 장비, 성장, 체크포인트. | 권위 상태: 명령 큐, 델타 동기화, 롤백 및 재실행. | WebGL 2: 공간 투영, 충돌, 카메라, 애니메이션, 결정론적 복원. |
 | [예제 코드](examples/browser-samples/dungeon.mjs) · [로컬 실행](http://127.0.0.1:4174/dungeon) | [예제 코드](examples/browser-samples/arena.mjs) · [로컬 실행](http://127.0.0.1:4174/arena) | [예제 코드](examples/verification-3d/world.mjs) · [로컬 실행](http://127.0.0.1:4174/relay-yard) |
 
+| 04 · Net Sync Lab | 05 · Rift Crypt | 06 · Tag Action Trial |
+| :---: | :---: | :---: |
+| [![Net Sync Lab](docs/gamecore-net-sync.png)](examples/browser-samples/README.ko.md) | [![Rift Crypt](docs/gamecore-rift-crypt.png)](examples/browser-samples/README.ko.md) | [![Tag Action Trial](docs/gamecore-tag-action.png)](examples/browser-samples/README.ko.md) |
+| 권위 멀티플레이: `AuthoritativeRoom`, 패킷 유실·롤백, 버킷 머클 수렴. | 핵 앤 슬래시 ARPG: 라이브 60fps Auto-Pilot, `SpatialHashGrid` AoE, 접사 전리품 빔. | 태그 액션 RPG: 라이브 60fps Auto-Pilot, 패링·불릿타임, 원소 반응, `GachaEngine`. |
+| [예제 코드](examples/browser-samples/netsync.mjs) · [로컬 실행](http://127.0.0.1:4174/net-sync) | [예제 코드](examples/browser-samples/rift.mjs) · [로컬 실행](http://127.0.0.1:4174/rift) | [예제 코드](examples/browser-samples/tagaction.mjs) · [로컬 실행](http://127.0.0.1:4174/tag-action) |
+
 소스 저장소에서는 빌드 후 연동된 샘플 갤러리를 실행합니다.
 
 ```sh
@@ -20,7 +26,7 @@ pnpm run demo:examples
 node node_modules/ryuis-gamecore/examples/browser-samples/serve.mjs
 ```
 
-로컬 주소는 서버가 실행 중인 PC에서만 작동하며 GitHub 자체에서 실행되는 링크가 아닙니다. 샘플 3개는 공통 탐색 메뉴로 이동할 수 있고, 렌더러는 선택적인 예제 어댑터로 코어 런타임 의존성이 아닙니다. [01/02 실행 가이드](examples/browser-samples/README.ko.md) · [03 실행 가이드](examples/verification-3d/README.ko.md).
+로컬 주소는 서버가 실행 중인 PC에서만 작동하며 GitHub 자체에서 실행되는 링크가 아닙니다. 샘플 6개는 공통 탐색 메뉴로 이동할 수 있고, 렌더러는 선택적인 예제 어댑터로 코어 런타임 의존성이 아닙니다. [01/02/04/05/06 실행 가이드](examples/browser-samples/README.ko.md) · [03 실행 가이드](examples/verification-3d/README.ko.md).
 
 [1.3 프리뷰 검토, 체크포인트 호환성과 3D 어댑터 예제](docs/SESSION_REVIEW.ko.md)
 
@@ -48,7 +54,7 @@ node node_modules/ryuis-gamecore/examples/browser-samples/serve.mjs
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │ Data Injection & Plugins
 ┌───────────────────────────────────▼────────────────────────────────────┐
-│                        ryuis-gamecore (Engine v1.3)                    │
+│                        ryuis-gamecore (Engine v1.4)                    │
 │                                                                        │
 │  ┌─────────────────────────┐  ┌─────────────────────────────────────┐  │
 │  │   GameWorldManager      │  │   SeededRandom (PCG32 PRNG)         │  │
@@ -79,7 +85,7 @@ node node_modules/ryuis-gamecore/examples/browser-samples/serve.mjs
 
 ---
 
-## ⚡ v1.1.0 핵심 모듈 일람
+## ⚡ 핵심 모듈 일람
 
 | 모듈 | 핵심 클래스 및 유틸 | 상세 설명 |
 |------|-------------------|-----------|
@@ -238,7 +244,7 @@ console.log(verify.completed, verify.desynced); // true, false
 * **마스터 데이터 정적 검증 (`data.validate()` / `DataValidator`)**: 블루프린트 내 잘못된 `skillId`/`itemId`/장비 참조, `StatPipeline` 수식 순환 참조, 대화 트리 끊긴 노드·고립 노드, 가챠 확률·천장 오류를 부팅 시점에 검출합니다.
 * **스냅샷 링 버퍼 & 예측 롤백 (`SnapshotBuffer`)**: `reconcile()`로 서버 권위 스냅샷과 로컬 예측을 대조하고, 불일치 시 롤백 후 미확인 커맨드를 결정론적으로 재실행합니다 ([examples/authoritative_arena.ts](https://github.com/yoonjonglyu/gamecore/blob/master/examples/authoritative_arena.ts) 참고).
 * **디버그 인스펙터 (`WorldInspector`)**: 읽기 전용 JSON 월드 스냅샷(`inspectWorld`), 두 월드 차이 비교(`diffWorlds`), 이벤트 타임라인 추적을 지원합니다.
-* **서브패스 엔트리 분리**: `ryuis-gamecore/core`, `/combat`, `/spatial`, `/serialization`, `/ai`, `/data`, `/react` 서브패스로 필요한 기능만 경량 임포트할 수 있습니다.
+* **서브패스 엔트리 분리**: `ryuis-gamecore/core`, `/combat`, `/spatial`, `/serialization`, `/ai`, `/data`, `/net`, `/react` 서브패스로 필요한 기능만 경량 임포트할 수 있습니다.
 
 ### 벤치마크 (`pnpm run bench`, Node `v22.17.1` 실측)
 | 워크로드 | 처리량 (ops/s) | 평균 지연 (ms/op) |
@@ -292,14 +298,14 @@ Node `v22.17.1` 기준 (`benchmarks/simulation_matrix.bench.ts`, 환경 의존):
 
 ---
 
-## 🚀 선택형 결정론 시뮬레이션 런타임 (v1.3.0)
+## 🚀 선택형 결정론 시뮬레이션 런타임 (v1.3 – v1.4)
 
 전체 아키텍처와 단계별 설계 기준은 [시뮬레이션 런타임 상세 설계](./docs/SIMULATION_DESIGN.ko.md)([English](./docs/SIMULATION_DESIGN.md))를 참고하세요.
 
 * **시계·단계 계약 (`SimulationSession`, `compileSystemGraph`)**: 정수 마이크로초 기반 `realtime`(`clampedUs`/`droppedSteps` 분리 보고) 및 엄격한 `turn` 시계 계약, `decision` → `resolve` → `movement` → `index` 단계 의존 그래프 정적 컴파일(순환·미정렬 읽기/쓰기 충돌 거절), `(tick, actor, seq)` 입력 마감과 행위자별 수신 이력 중복/충돌/만료 검사를 제공합니다.
 * **완전 체크포인트 & 격리 복원 (`DeterministicTaskScheduler`, `RngStreamManager`, `CanonicalCodec`)**: 등록 핸들러 기반 직렬화 작업 스케줄러, 등록 순서에 독립적인 이름별 PRNG 스트림, `TurnSystem.exportState()`/`importState()`, 복원 실패 시 기존 월드와 리스너를 전혀 건드리지 않는 격리 스테이징 원자적 복원을 지원합니다.
 * **세션별 변경 추적 & 패치 수렴 (`SessionPatchLog`, `applySessionPatch`)**: 틱·바이트 상한이 있는 세션 이력과 소비자별 확인 커서(`ackConsumer`/`pullSync`), 반복 쓰기 병합 및 원상복귀 생략 패치, 난수/타이머만 바뀐 틱의 `tail` 수렴, 커서 만료 시 전체 체크포인트 자동 전환을 제공합니다.
-* **8개 진입점 무결성 검증 & `/core` 코덱 분리 (`pnpm run smoke`)**: 8개 패키지 진입점의 ESM/CJS 및 `.d.ts`/`.d.cts` 선언, 비-React 경로 격리, 루트-하위 경로 생성자 동일성 및 번들 크기를 검증합니다. `World`와 `SimulationSession`은 `ComponentSerializerLookup` / `SessionWorldSerializer` 주입과 `ComponentRegistry.createEmpty()`를 통해 `ryuis-gamecore/core`에서 도메인 컴포넌트 정적 의존성을 분리합니다.
+* **9개 진입점 무결성 검증 & `/core` 코덱 분리 (`pnpm run smoke`)**: 9개 패키지 진입점의 ESM/CJS 및 `.d.ts`/`.d.cts` 선언, 비-React 경로 격리, 루트-하위 경로 생성자 동일성 및 번들 크기를 검증합니다. `World`와 `SimulationSession`은 `ComponentSerializerLookup` / `SessionWorldSerializer` 주입과 `ComponentRegistry.createEmpty()`를 통해 `ryuis-gamecore/core`에서 도메인 컴포넌트 정적 의존성을 분리합니다.
 * **결정론적 3D 공간 그리드 & 부하 매트릭스 (`SpatialHashGrid3D`, `pnpm run bench:matrix`)**: 명시적 단위·좌표계와 `(distanceSq, id)` 동률 규칙을 갖춘 3D 공간 질의 모듈 및 엔티티 `100 / 1,000 / 10,000` × 변경률 `0%–100%` 부하 벤치마크(`benchmarks/simulation_matrix.bench.ts`)를 제공합니다.
 * **턴키 권위 멀티플레이어 계층 (`ryuis-gamecore/net`)**: 9번째 패키지 진입점으로 `encodeWireMessage`/`decodeWireMessage`(엄격 정규 JSON 검증), `SimulatedNetworkLink`(결정론적 지연·지터·드롭·순서 역전·중복), `AuthoritativeRoom`(명세 검증·행위자 사칭 차단·할당량 제한·중도 합류 동기화·리플레이 녹화), `ClientSessionAgent`(예측·fast-path/롤백·유실 ACK 복구)를 제공합니다. **`04 · Net Sync Lab`** (`/net-sync`)에서 직접 조작할 수 있습니다.
 * **세션 런타임 확장 (`v1.4.0`)**: 단계 경계 구조 격리(`phaseStructuralIsolation`), 커밋 성공 시 일괄 발행되는 `SessionFact`, `state: 'derived'` 자동 재구성(`SpatialGridSystem.rebuildDerivedState`), `SessionReplayRecorder` / `verifySessionReplay`, **`SessionReconciler`** (fast-path 예측 일치·롤백/미확인 재적용·확정 Fact 1회 전달), **`createStateCodec()`** 및 내장 코덱(`TurnSystem`, `BehaviorTreeMemory` + 에이전트별 `RepeatNode`, `DialogueSession`, `GachaEngine`, `CombatSystem`, `SkillSystem`, `MovementSystem`), 옵트인 **`incrementalHashing: true` (버킷 머클)** + `ctx.edit()`를 제공합니다.
