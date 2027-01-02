@@ -44,7 +44,17 @@ const K = new Uint32Array([
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]);
 
+const _textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : undefined;
+const _w = new Uint32Array(64);
+const _hexTable: string[] = new Array(256);
+for (let i = 0; i < 256; i++) {
+  _hexTable[i] = i.toString(16).padStart(2, '0');
+}
+
 function utf8Encode(str: string): Uint8Array {
+  if (_textEncoder) {
+    return _textEncoder.encode(str);
+  }
   const bytes: number[] = [];
   for (let i = 0; i < str.length; i++) {
     let code = str.charCodeAt(i);
@@ -92,9 +102,17 @@ export function sha256Bytes(data: Uint8Array): Uint8Array {
   padded[byteLength] = 0x80;
 
   // 64비트 big-endian 비트 길이 추가
-  const view = new DataView(padded.buffer);
-  view.setUint32(totalLength - 8, Math.floor(bitLength / 0x100000000), false);
-  view.setUint32(totalLength - 4, bitLength >>> 0, false);
+  const hiBits = Math.floor(bitLength / 0x100000000) >>> 0;
+  const loBits = bitLength >>> 0;
+  const lenOffset = totalLength - 8;
+  padded[lenOffset] = (hiBits >>> 24) & 0xff;
+  padded[lenOffset + 1] = (hiBits >>> 16) & 0xff;
+  padded[lenOffset + 2] = (hiBits >>> 8) & 0xff;
+  padded[lenOffset + 3] = hiBits & 0xff;
+  padded[lenOffset + 4] = (loBits >>> 24) & 0xff;
+  padded[lenOffset + 5] = (loBits >>> 16) & 0xff;
+  padded[lenOffset + 6] = (loBits >>> 8) & 0xff;
+  padded[lenOffset + 7] = loBits & 0xff;
 
   let h0 = 0x6a09e667;
   let h1 = 0xbb67ae85;
@@ -105,11 +123,12 @@ export function sha256Bytes(data: Uint8Array): Uint8Array {
   let h6 = 0x1f83d9ab;
   let h7 = 0x5be0cd19;
 
-  const w = new Uint32Array(64);
+  const w = _w;
 
   for (let chunk = 0; chunk < totalLength; chunk += 64) {
     for (let i = 0; i < 16; i++) {
-      w[i] = view.getUint32(chunk + i * 4, false);
+      const o = chunk + (i << 2);
+      w[i] = ((padded[o] << 24) | (padded[o + 1] << 16) | (padded[o + 2] << 8) | padded[o + 3]) >>> 0;
     }
     for (let i = 16; i < 64; i++) {
       const s0 = gamma0(w[i - 15]);
@@ -150,22 +169,21 @@ export function sha256Bytes(data: Uint8Array): Uint8Array {
   }
 
   const result = new Uint8Array(32);
-  const outView = new DataView(result.buffer);
-  outView.setUint32(0, h0, false);
-  outView.setUint32(4, h1, false);
-  outView.setUint32(8, h2, false);
-  outView.setUint32(12, h3, false);
-  outView.setUint32(16, h4, false);
-  outView.setUint32(20, h5, false);
-  outView.setUint32(24, h6, false);
-  outView.setUint32(28, h7, false);
+  result[0] = (h0 >>> 24) & 0xff; result[1] = (h0 >>> 16) & 0xff; result[2] = (h0 >>> 8) & 0xff; result[3] = h0 & 0xff;
+  result[4] = (h1 >>> 24) & 0xff; result[5] = (h1 >>> 16) & 0xff; result[6] = (h1 >>> 8) & 0xff; result[7] = h1 & 0xff;
+  result[8] = (h2 >>> 24) & 0xff; result[9] = (h2 >>> 16) & 0xff; result[10] = (h2 >>> 8) & 0xff; result[11] = h2 & 0xff;
+  result[12] = (h3 >>> 24) & 0xff; result[13] = (h3 >>> 16) & 0xff; result[14] = (h3 >>> 8) & 0xff; result[15] = h3 & 0xff;
+  result[16] = (h4 >>> 24) & 0xff; result[17] = (h4 >>> 16) & 0xff; result[18] = (h4 >>> 8) & 0xff; result[19] = h4 & 0xff;
+  result[20] = (h5 >>> 24) & 0xff; result[21] = (h5 >>> 16) & 0xff; result[22] = (h5 >>> 8) & 0xff; result[23] = h5 & 0xff;
+  result[24] = (h6 >>> 24) & 0xff; result[25] = (h6 >>> 16) & 0xff; result[26] = (h6 >>> 8) & 0xff; result[27] = h6 & 0xff;
+  result[28] = (h7 >>> 24) & 0xff; result[29] = (h7 >>> 16) & 0xff; result[30] = (h7 >>> 8) & 0xff; result[31] = h7 & 0xff;
   return result;
 }
 
 function bytesToHex(bytes: Uint8Array): string {
   let hex = '';
   for (let i = 0; i < bytes.length; i++) {
-    hex += bytes[i].toString(16).padStart(2, '0');
+    hex += _hexTable[bytes[i]];
   }
   return hex;
 }

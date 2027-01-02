@@ -52,6 +52,26 @@ export const DEFAULT_CANONICAL_LIMITS: Required<CanonicalLimits> = {
 };
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const _keyQuoteCache = new Map<string, string>();
+const KEY_QUOTE_CACHE_LIMIT = 2048;
+
+function quoteKey(key: string): string {
+  const cached = _keyQuoteCache.get(key);
+  if (cached !== undefined) return cached;
+  const quoted = JSON.stringify(key);
+  if (_keyQuoteCache.size < KEY_QUOTE_CACHE_LIMIT) {
+    _keyQuoteCache.set(key, quoted);
+  }
+  return quoted;
+}
+
+function buildPath(segments: string[]): string {
+  let out = '$';
+  for (let i = 0; i < segments.length; i++) {
+    out += segments[i];
+  }
+  return out;
+}
 
 /**
  * UTF-16 코드 단위순 문자열 비교 (로케일 비의존적 결정론 정렬)
@@ -64,14 +84,15 @@ export function compareCodePoint(a: string, b: string): number {
  * UTF-8 인코딩 기준 바이트 길이 계산 (Node/Browser 무의존 순수 TS)
  */
 export function utf8ByteLength(str: string): number {
+  const len = str.length;
   let bytes = 0;
-  for (let i = 0; i < str.length; i++) {
+  for (let i = 0; i < len; i++) {
     const code = str.charCodeAt(i);
     if (code <= 0x7f) {
       bytes += 1;
     } else if (code <= 0x7ff) {
       bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
       const next = str.charCodeAt(i + 1);
       if (next >= 0xdc00 && next <= 0xdfff) {
         bytes += 4;
@@ -87,7 +108,7 @@ export function utf8ByteLength(str: string): number {
 }
 
 /**
- * 임의의 값을 정규 Json 트리로 검증·정규화한다.
+ * 임의의 값을 정규 Json 트리로 검증·정규화한다 (정상 경로 무할당·지연 경로 생성).
  */
 export function canonicalizeJson(
   value: unknown,
@@ -100,178 +121,146 @@ export function canonicalizeJson(
 
   let itemCount = 0;
   const ancestors = new Set<object>();
+  const pathStack: string[] = [];
+  let err: { ok: false; code: CodecErrorCode; path: string; message: string } | undefined;
 
-  const visit = (val: unknown, depth: number, path: string): CodecResult<Json> => {
+  const fail = (code: CodecErrorCode, message: string): undefined => {
+    const path = buildPath(pathStack);
+    err = { ok: false, code, path, message: message.replace('{path}', path) };
+    return undefined;
+  };
+
+  const visit = (val: unknown, depth: number): Json | undefined => {
     itemCount += 1;
     if (itemCount > maxItems) {
-      return {
-        ok: false,
-        code: 'max_items_exceeded',
-        path,
-        message: `Canonical item limit exceeded (${maxItems}) at '${path}'`,
-      };
+      return fail('max_items_exceeded', `Canonical item limit exceeded (${maxItems}) at '{path}'`);
     }
 
     if (depth > maxDepth) {
-      return {
-        ok: false,
-        code: 'max_depth_exceeded',
-        path,
-        message: `Canonical nesting depth limit exceeded (${maxDepth}) at '${path}'`,
-      };
+      return fail('max_depth_exceeded', `Canonical nesting depth limit exceeded (${maxDepth}) at '{path}'`);
     }
 
-    if (val === null) {
-      return { ok: true, value: null };
-    }
+    if (val === null) return null;
 
     const t = typeof val;
-    if (t === 'boolean') {
-      return { ok: true, value: val as boolean };
-    }
+    if (t === 'boolean') return val as boolean;
 
     if (t === 'number') {
       const num = val as number;
       if (!Number.isFinite(num)) {
-        return {
-          ok: false,
-          code: 'non_finite_number',
-          path,
-          message: `Non-finite number (${String(num)}) is not allowed at '${path}'`,
-        };
+        return fail('non_finite_number', `Non-finite number (${String(num)}) is not allowed at '{path}'`);
       }
-      // 음의 0 정규화 (-0 -> 0)
-      return { ok: true, value: Object.is(num, -0) ? 0 : num };
+      return Object.is(num, -0) ? 0 : num;
     }
 
     if (t === 'string') {
       const str = val as string;
       if (str.length > maxStringLength) {
-        return {
-          ok: false,
-          code: 'max_string_length_exceeded',
-          path,
-          message: `String length (${str.length}) exceeds limit (${maxStringLength}) at '${path}'`,
-        };
+        return fail('max_string_length_exceeded', `String length (${str.length}) exceeds limit (${maxStringLength}) at '{path}'`);
       }
-      return { ok: true, value: str };
+      return str;
     }
 
     if (t === 'bigint') {
       if (!allowBigInt) {
-        return {
-          ok: false,
-          code: 'unsupported_type',
-          path,
-          message: `BigInt is not allowed without allowBigInt at '${path}'`,
-        };
+        return fail('unsupported_type', `BigInt is not allowed without allowBigInt at '{path}'`);
       }
-      return { ok: true, value: (val as bigint).toString(10) };
+      return (val as bigint).toString(10);
     }
 
     if (t !== 'object') {
-      return {
-        ok: false,
-        code: 'unsupported_type',
-        path,
-        message: `Unsupported value type '${t}' at '${path}'`,
-      };
+      return fail('unsupported_type', `Unsupported value type '${t}' at '{path}'`);
     }
 
     const obj = val as object;
     if (ancestors.has(obj)) {
-      return {
-        ok: false,
-        code: 'circular_reference',
-        path,
-        message: `Circular reference detected at '${path}'`,
-      };
+      return fail('circular_reference', `Circular reference detected at '{path}'`);
     }
 
     ancestors.add(obj);
     try {
       if (Array.isArray(obj)) {
-        const result: Json[] = new Array(obj.length);
-        for (let i = 0; i < obj.length; i++) {
-          const itemPath = `${path}[${i}]`;
-          const child = visit(obj[i], depth + 1, itemPath);
-          if (!child.ok) return child;
-          result[i] = child.value;
+        const len = obj.length;
+        const result: Json[] = new Array(len);
+        for (let i = 0; i < len; i++) {
+          pathStack.push(`[${i}]`);
+          const child = visit(obj[i], depth + 1);
+          pathStack.pop();
+          if (err) return undefined;
+          result[i] = child as Json;
         }
-        return { ok: true, value: result };
+        return result;
       }
 
       if (obj instanceof Set) {
         const items: Json[] = [];
         let idx = 0;
         for (const entry of obj.values()) {
-          const child = visit(entry, depth + 1, `${path}<set>[${idx++}]`);
-          if (!child.ok) return child;
-          items.push(child.value);
+          pathStack.push(`<set>[${idx++}]`);
+          const child = visit(entry, depth + 1);
+          pathStack.pop();
+          if (err) return undefined;
+          items.push(child as Json);
         }
         items.sort((a, b) => compareCodePoint(JSON.stringify(a), JSON.stringify(b)));
-        return { ok: true, value: items };
+        return items;
       }
 
       if (obj instanceof Map) {
         const entries: [string, Json][] = [];
         for (const [k, v] of obj.entries()) {
           if (typeof k !== 'string' && typeof k !== 'number') {
-            return {
-              ok: false,
-              code: 'unsupported_type',
-              path: `${path}<map>`,
-              message: `Map keys must be string or number at '${path}'`,
-            };
+            pathStack.push('<map>');
+            fail('unsupported_type', `Map keys must be string or number at '${buildPath(pathStack.slice(0, -1))}'`);
+            pathStack.pop();
+            return undefined;
           }
           const keyStr = String(k);
           if (FORBIDDEN_KEYS.has(keyStr)) {
-            return {
-              ok: false,
-              code: 'forbidden_key',
-              path: `${path}.${keyStr}`,
-              message: `Forbidden key '${keyStr}' at '${path}'`,
-            };
+            pathStack.push(`.${keyStr}`);
+            fail('forbidden_key', `Forbidden key '${keyStr}' at '${buildPath(pathStack.slice(0, -1))}'`);
+            pathStack.pop();
+            return undefined;
           }
-          const child = visit(v, depth + 1, `${path}<map>.${keyStr}`);
-          if (!child.ok) return child;
-          entries.push([keyStr, child.value]);
+          pathStack.push(`<map>.${keyStr}`);
+          const child = visit(v, depth + 1);
+          pathStack.pop();
+          if (err) return undefined;
+          entries.push([keyStr, child as Json]);
         }
         entries.sort((a, b) => compareCodePoint(a[0], b[0]));
-        return { ok: true, value: entries as unknown as Json };
+        return entries as unknown as Json;
       }
 
       const record = obj as Record<string, unknown>;
-      const keys = Object.keys(record).sort(compareCodePoint);
-      const sorted: { [key: string]: Json } = Object.create(null);
-
-      for (const key of keys) {
-        const childPath = path === '$' ? `$.${key}` : `${path}.${key}`;
-        if (FORBIDDEN_KEYS.has(key)) {
-          return {
-            ok: false,
-            code: 'forbidden_key',
-            path: childPath,
-            message: `Forbidden prototype key '${key}' at '${childPath}'`,
-          };
-        }
-        const child = visit(record[key], depth + 1, childPath);
-        if (!child.ok) return child;
-        sorted[key] = child.value;
-      }
-
-      // 일반 plain object로 복사 (JSON.stringify 호환 및 프로토타입 안전 유지)
+      const keys = Object.keys(record);
+      if (keys.length > 1) keys.sort(compareCodePoint);
       const plain: { [key: string]: Json } = {};
-      for (const key of keys) {
-        plain[key] = sorted[key];
+
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i];
+        if (FORBIDDEN_KEYS.has(key)) {
+          pathStack.push(`.${key}`);
+          fail('forbidden_key', `Forbidden prototype key '${key}' at '{path}'`);
+          pathStack.pop();
+          return undefined;
+        }
+        pathStack.push(`.${key}`);
+        const child = visit(record[key], depth + 1);
+        pathStack.pop();
+        if (err) return undefined;
+        plain[key] = child as Json;
       }
-      return { ok: true, value: plain };
+
+      return plain;
     } finally {
       ancestors.delete(obj);
     }
   };
 
-  return visit(value, 0, '$');
+  const result = visit(value, 0);
+  if (err) return err;
+  return { ok: true, value: result as Json };
 }
 
 /**
@@ -323,18 +312,169 @@ export function parseCanonicalJson(
 }
 
 /**
- * 값을 정규 JSON 문자열로 직렬화하고 바이트 크기 상한을 검증한다.
+ * 단일 패스 정규 JSON 검증·직렬화 (정상 경로 무할당·지연 경로 생성·반복 키 쿼팅 캐시).
+ * `JSON.stringify(canonicalizeJson(value, limits).value)`와 문자 단위로 동일한 출력을 보장한다.
  */
-export function canonicalStringify(
+function stringifyCanonical(
   value: unknown,
   limits: CanonicalLimits = {},
 ): CodecResult<string> {
-  const normalized = canonicalizeJson(value, limits);
-  if (!normalized.ok) return normalized;
-
-  const str = JSON.stringify(normalized.value);
+  const maxDepth = limits.maxDepth ?? DEFAULT_CANONICAL_LIMITS.maxDepth;
+  const maxItems = limits.maxItems ?? DEFAULT_CANONICAL_LIMITS.maxItems;
+  const maxStringLength = limits.maxStringLength ?? DEFAULT_CANONICAL_LIMITS.maxStringLength;
   const maxBytes = limits.maxBytes ?? DEFAULT_CANONICAL_LIMITS.maxBytes;
-  const byteLen = utf8ByteLength(str);
+  const allowBigInt = limits.allowBigInt ?? DEFAULT_CANONICAL_LIMITS.allowBigInt;
+
+  let itemCount = 0;
+  const ancestors = new Set<object>();
+  const pathStack: string[] = [];
+  let err: { ok: false; code: CodecErrorCode; path: string; message: string } | undefined;
+
+  const fail = (code: CodecErrorCode, message: string): string => {
+    const path = buildPath(pathStack);
+    err = { ok: false, code, path, message: message.replace('{path}', path) };
+    return '';
+  };
+
+  const encode = (val: unknown, depth: number): string => {
+    itemCount += 1;
+    if (itemCount > maxItems) {
+      return fail('max_items_exceeded', `Canonical item limit exceeded (${maxItems}) at '{path}'`);
+    }
+
+    if (depth > maxDepth) {
+      return fail('max_depth_exceeded', `Canonical nesting depth limit exceeded (${maxDepth}) at '{path}'`);
+    }
+
+    if (val === null) return 'null';
+
+    const t = typeof val;
+    if (t === 'boolean') return val ? 'true' : 'false';
+
+    if (t === 'number') {
+      const num = val as number;
+      if (!Number.isFinite(num)) {
+        return fail('non_finite_number', `Non-finite number (${String(num)}) is not allowed at '{path}'`);
+      }
+      return Object.is(num, -0) ? '0' : String(num);
+    }
+
+    if (t === 'string') {
+      const str = val as string;
+      if (str.length > maxStringLength) {
+        return fail('max_string_length_exceeded', `String length (${str.length}) exceeds limit (${maxStringLength}) at '{path}'`);
+      }
+      return JSON.stringify(str);
+    }
+
+    if (t === 'bigint') {
+      if (!allowBigInt) {
+        return fail('unsupported_type', `BigInt is not allowed without allowBigInt at '{path}'`);
+      }
+      return JSON.stringify((val as bigint).toString(10));
+    }
+
+    if (t !== 'object') {
+      return fail('unsupported_type', `Unsupported value type '${t}' at '{path}'`);
+    }
+
+    const obj = val as object;
+    if (ancestors.has(obj)) {
+      return fail('circular_reference', `Circular reference detected at '{path}'`);
+    }
+
+    ancestors.add(obj);
+    try {
+      if (Array.isArray(obj)) {
+        const len = obj.length;
+        if (len === 0) return '[]';
+        let out = '[';
+        for (let i = 0; i < len; i++) {
+          if (i > 0) out += ',';
+          pathStack.push(`[${i}]`);
+          out += encode(obj[i], depth + 1);
+          pathStack.pop();
+          if (err) return '';
+        }
+        return out + ']';
+      }
+
+      if (obj instanceof Set) {
+        const parts: string[] = [];
+        let idx = 0;
+        for (const entry of obj.values()) {
+          pathStack.push(`<set>[${idx++}]`);
+          const child = encode(entry, depth + 1);
+          pathStack.pop();
+          if (err) return '';
+          parts.push(child);
+        }
+        if (parts.length > 1) parts.sort(compareCodePoint);
+        return '[' + parts.join(',') + ']';
+      }
+
+      if (obj instanceof Map) {
+        const entries: Array<[string, string]> = [];
+        for (const [k, v] of obj.entries()) {
+          if (typeof k !== 'string' && typeof k !== 'number') {
+            pathStack.push('<map>');
+            fail('unsupported_type', `Map keys must be string or number at '${buildPath(pathStack.slice(0, -1))}'`);
+            pathStack.pop();
+            return '';
+          }
+          const keyStr = String(k);
+          if (FORBIDDEN_KEYS.has(keyStr)) {
+            pathStack.push(`.${keyStr}`);
+            fail('forbidden_key', `Forbidden key '${keyStr}' at '${buildPath(pathStack.slice(0, -1))}'`);
+            pathStack.pop();
+            return '';
+          }
+          pathStack.push(`<map>.${keyStr}`);
+          const child = encode(v, depth + 1);
+          pathStack.pop();
+          if (err) return '';
+          entries.push([keyStr, child]);
+        }
+        if (entries.length > 1) entries.sort((a, b) => compareCodePoint(a[0], b[0]));
+        let out = '[';
+        for (let i = 0; i < entries.length; i++) {
+          if (i > 0) out += ',';
+          out += '[' + quoteKey(entries[i][0]) + ',' + entries[i][1] + ']';
+        }
+        return out + ']';
+      }
+
+      const record = obj as Record<string, unknown>;
+      const keys = Object.keys(record);
+      const len = keys.length;
+      if (len === 0) return '{}';
+      if (len > 1) keys.sort(compareCodePoint);
+      let out = '{';
+      for (let i = 0; i < len; i++) {
+        const key = keys[i];
+        if (FORBIDDEN_KEYS.has(key)) {
+          pathStack.push(`.${key}`);
+          fail('forbidden_key', `Forbidden prototype key '${key}' at '{path}'`);
+          pathStack.pop();
+          return '';
+        }
+        if (i > 0) out += ',';
+        pathStack.push(`.${key}`);
+        const child = encode(record[key], depth + 1);
+        pathStack.pop();
+        if (err) return '';
+        out += quoteKey(key) + ':' + child;
+      }
+      return out + '}';
+    } finally {
+      ancestors.delete(obj);
+    }
+  };
+
+  const encoded = encode(value, 0);
+  if (err) return err;
+
+  const byteLen = utf8ByteLength(encoded);
   if (byteLen > maxBytes) {
     return {
       ok: false,
@@ -344,7 +484,17 @@ export function canonicalStringify(
     };
   }
 
-  return { ok: true, value: str };
+  return { ok: true, value: encoded };
+}
+
+/**
+ * 값을 정규 JSON 문자열로 직렬화하고 바이트 크기 상한을 검증한다.
+ */
+export function canonicalStringify(
+  value: unknown,
+  limits: CanonicalLimits = {},
+): CodecResult<string> {
+  return stringifyCanonical(value, limits);
 }
 
 /**
@@ -354,7 +504,7 @@ export function canonicalHash(
   value: unknown,
   limits: CanonicalLimits = {},
 ): CodecResult<string> {
-  const serialized = canonicalStringify(value, limits);
+  const serialized = stringifyCanonical(value, limits);
   if (!serialized.ok) return serialized;
   return { ok: true, value: sha256(serialized.value) };
 }

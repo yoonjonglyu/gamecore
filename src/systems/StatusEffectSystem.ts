@@ -254,6 +254,7 @@ export class StatusEffectSystem extends System<CoreEvents> {
   }
 
   update(entities: Entity[], delta: number, mode: 'turn' | 'realtime' = 'realtime'): void {
+    if (!Number.isFinite(delta) || delta <= 0) return;
     for (const entity of entities) {
       this._updateEntityStatuses(entity, delta, mode);
     }

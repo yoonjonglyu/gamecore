@@ -108,6 +108,23 @@ export class Blackboard {
     [this._data, other._data] = [other._data, this._data];
   }
 
+  /** @internal Silent mutation helpers for atomic surgical patch application & rollback. */
+  _hasRaw(key: string): boolean {
+    return this._data.has(key);
+  }
+
+  _getRaw(key: string): any {
+    return this._data.get(key);
+  }
+
+  _setRaw(key: string, value: any): void {
+    this._data.set(key, value);
+  }
+
+  _deleteRaw(key: string): void {
+    this._data.delete(key);
+  }
+
   toRecord(): Record<string, any> {
     return Object.fromEntries(this._data.entries());
   }

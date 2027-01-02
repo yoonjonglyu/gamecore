@@ -50,6 +50,17 @@ export type {
   CanonicalLimits,
 } from '../serialization/CanonicalCodec';
 export {
+  SessionReplayRecorder,
+  verifySessionReplay,
+} from '../simulation/SessionReplay';
+export type {
+  SessionReplayCheckpoint,
+  SessionReplayData,
+  SessionReplayDivergence,
+  SessionReplayResult,
+  SessionReplayRecorderOptions,
+} from '../simulation/SessionReplay';
+export {
   SessionPatchLog,
   computePatchOps,
   applySessionPatch,

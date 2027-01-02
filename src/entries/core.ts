@@ -59,6 +59,7 @@ export type {
   Clock,
   ActionPayloadMap,
   Input,
+  SessionFact,
   SystemStateCodec,
   SessionSystemEntry,
   CommandContext,
@@ -77,6 +78,17 @@ export type {
   SessionAdvanceResult,
   SimulationSessionOptions,
 } from '../simulation/SimulationSession';
+export {
+  SessionReplayRecorder,
+  verifySessionReplay,
+} from '../simulation/SessionReplay';
+export type {
+  SessionReplayCheckpoint,
+  SessionReplayData,
+  SessionReplayDivergence,
+  SessionReplayResult,
+  SessionReplayRecorderOptions,
+} from '../simulation/SessionReplay';
 export { WorldInspector } from '../debug/WorldInspector';
 export type {
   EntityInspection,

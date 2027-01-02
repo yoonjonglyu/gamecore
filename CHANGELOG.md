@@ -5,6 +5,23 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- **Session Runtime Extensions (`SimulationSession`, `SessionReplay`)**: Added opt-in `phaseStructuralIsolation` (per-phase structural spawn barrier), transactional post-commit `SessionFact` delivery (`emitFact` / `subscribeFacts` / `onCommitFacts`), automatic `state: 'derived'` cache rebuild on checkpoint restore and surgical patch apply (`SpatialGridSystem.rebuildDerivedState` / `SessionSystemEntry.rebuildDerived`), and dedicated `SessionReplayRecorder` / `verifySessionReplay` (exported from root, `/core`, and `/serialization`) with empty-tick playback and divergence diagnostics (`firstDiffPath`, `rngUsageCounts`).
+- **API & Guard Additions**: Added `StatPipeline.invalidateAll()`, `World.structureVersion`, `WorldSerializer` `DeserializeOptions.skipClone`, `SaveManager.serialize()` custom `serializer` option, and `SaveManager.deserialize()` `maxBytes` & prototype-pollution key checks.
+- **Integration & Regression Tests**: Added `tests/session_advanced_runtime.test.ts` covering Stage 1 bug fixes, phase isolation, transactional facts, replay divergence reporting, and tick-by-tick split checkpoint/patch parity across shared immutable `BehaviorTree` memory, delayed combat queues, `TurnSystem`, and derived `SpatialGridSystem`.
+
+### Changed
+- **Hot-Path Performance Optimizations**: Accelerated `crypto.ts` (`TextEncoder` fast path, reused `W` schedule, direct big-endian reads, 256-entry hex lookup table); converted `CanonicalCodec` to zero-wrapper single-pass `stringifyCanonical` with lazy error paths and a bounded key-quote cache; replaced `JSON.parse(JSON.stringify)` in `WorldSerializer` with single-pass `detachJsonValue`; switched `World.hash()` to single-pass canonical stringification; added `structureVersion`-keyed query caching, removed redundant pre-canonicalization in `computeStateHash()`/`_applyVerifiedPatch()`, added lightweight `_captureCommittedRenderInput()` for `RenderSnapshot3D`, entity-signature caching in `SessionPatchLog`, and O(K) surgical patch application (`_applyVerifiedPatch`) with silent reversible rollback.
+- **Documentation & Benchmarks**: Synced `README.md` / `README.ko.md` test counts (`318 tests across 38 suites`), added a `GameWorldManager` vs. `SimulationSession` selection guide, updated `bench` and `bench:matrix` measurements, and recorded post-1.3.0 work in `docs/SESSION_REVIEW.md` / `docs/SESSION_REVIEW.ko.md`.
+
+### Fixed
+- **`DefaultPostHitMiddleware`**: Respected `ctx.rounding` via `applyRounding()` instead of hardcoding `Math.round`.
+- **`CombatSystem`**: Snapshotted and cleared `_pendingAttacks` before iteration so attacks queued inside listeners are preserved on the next tick, and guarded against duplicate `stats:died` emission on reflected self-kills.
+- **`StatPipeline`**: Tracked and cleaned stale dynamic formula dependencies on `defineStat()`, and sorted modifier summation by `sourceId` for insertion-order-independent determinism.
+- **`StatusEffectSystem`**: Ignored non-positive and non-finite `delta` values in `update()`.
+- **`Entity.notifyUpdated()`**: Passed `isStructural = false` to avoid invalidating `World` query caches on in-place field mutations.
+- **`benchmarks/simulation_matrix.bench.ts`**: Configured `limits` and `maxHistoryBytes` for the 10,000-entity row so full patch round-trips complete without hitting default bounds or evicting the prior tick.
+
 ## [1.3.0] - 2026-12-31
 
 ### Interactive examples 01 and 02

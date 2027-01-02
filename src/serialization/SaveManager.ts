@@ -89,9 +89,13 @@ export class SaveManager {
     world: World<any>,
     secretKey?: string,
     version: number = SaveManager.currentVersion,
-    options?: import('./WorldSerializer').SerializeOptions & { metadata?: Record<string, any> },
+    options?: import('./WorldSerializer').SerializeOptions & {
+      metadata?: Record<string, any>;
+      serializer?: WorldSerializer;
+    },
   ): string {
-    const rawData = SaveManager._serializer.serialize(world, options);
+    const serializer = options?.serializer ?? SaveManager._serializer;
+    const rawData = serializer.serialize(world, options);
     const dataStr = JSON.stringify(rawData);
     const metaStr = options?.metadata ? JSON.stringify(options.metadata) : '';
     const timestamp = Date.now();
@@ -142,11 +146,33 @@ export class SaveManager {
       clearWorld?: boolean;
       /** 커스텀 WorldSerializer */
       serializer?: WorldSerializer;
+      /** 허용할 최대 페이로드 바이트 크기 (선택) */
+      maxBytes?: number;
     },
   ): DeserializationResult {
+    if (options?.maxBytes !== undefined) {
+      if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
+        return {
+          success: false,
+          error: `Invalid maxBytes option: ${String(options.maxBytes)}`,
+        };
+      }
+      if (new TextEncoder().encode(payload).byteLength > options.maxBytes) {
+        return {
+          success: false,
+          error: `Save payload exceeds maxBytes (${options.maxBytes})`,
+        };
+      }
+    }
+
     let envelope: SaveEnvelope;
     try {
-      envelope = JSON.parse(payload);
+      envelope = JSON.parse(payload, (key, value) => {
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+          throw new Error(`Forbidden prototype key '${key}' in save payload`);
+        }
+        return value;
+      });
     } catch (e: any) {
       return {
         success: false,

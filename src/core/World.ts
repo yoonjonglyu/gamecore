@@ -92,6 +92,8 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
 
   /** 월드 상태 버전 카운터 (React 바인딩 등 스냅샷 비교용) */
   version: number = 0;
+  /** 구조 변경 전용 카운터 (엔티티 생성/삭제/초기화, 컴포넌트 추가/제거, 스냅샷 복원 시에만 증가) */
+  structureVersion: number = 0;
   private _listeners: Set<WorldListener> = new Set();
   private _bbUnsub?: () => void;
 
@@ -250,8 +252,11 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
     }
   }
 
-  emitComponentUpdated(entityId: number, componentName: string, component: Component): void {
-    this.invalidateCache();
+  emitComponentUpdated(entityId: number, componentName: string, component: Component, isStructural: boolean = true): void {
+    if (isStructural) {
+      this.structureVersion++;
+      this.invalidateCache();
+    }
     this.notifyChange({ type: 'component_changed', entity: this._entities.get(entityId) });
     if (this._isBatching) {
       const key = `${entityId}:${componentName}`;
@@ -263,6 +268,7 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
   }
 
   emitComponentRemoved(entityId: number, componentName: string): void {
+    this.structureVersion++;
     this.invalidateCache();
     this.notifyChange({ type: 'component_changed', entity: this._entities.get(entityId) });
     if (this._isBatching) {
@@ -310,6 +316,7 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
     const entity = new Entity(tags, this._nextEntityId++);
     entity._bindWorld(this);
     this._entities.set(entity.id, entity);
+    this.structureVersion++;
     this.invalidateCache();
     this.notifyChange({ type: 'entity_created', entity });
     return entity;
@@ -331,6 +338,7 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
     const entity = new Entity(tags, id);
     entity._bindWorld(this);
     this._entities.set(entity.id, entity);
+    this.structureVersion++;
     this.invalidateCache();
     this.notifyChange({ type: 'entity_created', entity });
     return entity;
@@ -360,6 +368,7 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
     this._entities.clear();
     this._pendingRemove.clear();
     this._nextEntityId = 0;
+    this.structureVersion++;
     this.invalidateCache();
     this.notifyChange({ type: 'entities_cleared' });
   }
@@ -550,7 +559,103 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
       for (const entity of world._entities.values()) entity._bindWorld(world);
       world._queryCache.clear();
       world._isCacheDirty = true;
+      world.structureVersion++;
     }
+  }
+
+  /**
+   * @internal Reversible, silent surgical patch application for O(K) session patch sync.
+   * Returns a revert closure that restores every modified entity, allocator, and blackboard entry.
+   */
+  _applySurgicalChanges(changes: {
+    removedIds: readonly number[];
+    replacedEntities: readonly Entity[];
+    boardSet: ReadonlyArray<readonly [string, unknown]>;
+    boardDelete: readonly string[];
+    nextEntityId: number;
+  }): () => void {
+    if (this._isBatching) throw new Error('Cannot restore during batchUpdates');
+    const prevNextEntityId = this._nextEntityId;
+    const prevEntities = new Map<number, Entity | undefined>();
+    const prevPending = new Map<number, boolean>();
+    const prevBoard = new Map<string, { had: boolean; value: unknown }>();
+
+    for (const id of changes.removedIds) {
+      if (!prevEntities.has(id)) {
+        prevEntities.set(id, this._entities.get(id));
+        prevPending.set(id, this._pendingRemove.has(id));
+      }
+      const existing = this._entities.get(id);
+      if (existing) {
+        existing._bindWorld(undefined);
+        this._entities.delete(id);
+      }
+      this._pendingRemove.delete(id);
+    }
+
+    for (const ent of changes.replacedEntities) {
+      const id = ent.id;
+      if (!prevEntities.has(id)) {
+        prevEntities.set(id, this._entities.get(id));
+        prevPending.set(id, this._pendingRemove.has(id));
+      }
+      const existing = this._entities.get(id);
+      if (existing && existing !== ent) {
+        existing._bindWorld(undefined);
+      }
+      ent._bindWorld(this);
+      this._entities.set(id, ent);
+      this._pendingRemove.delete(id);
+    }
+
+    for (const [k, v] of changes.boardSet) {
+      if (!prevBoard.has(k)) {
+        prevBoard.set(k, { had: this.blackboard._hasRaw(k), value: this.blackboard._getRaw(k) });
+      }
+      this.blackboard._setRaw(k, v);
+    }
+
+    for (const k of changes.boardDelete) {
+      if (!prevBoard.has(k)) {
+        prevBoard.set(k, { had: this.blackboard._hasRaw(k), value: this.blackboard._getRaw(k) });
+      }
+      this.blackboard._deleteRaw(k);
+    }
+
+    this._nextEntityId = changes.nextEntityId;
+    this._queryCache.clear();
+    this._isCacheDirty = true;
+    this.structureVersion++;
+
+    return () => {
+      for (const ent of changes.replacedEntities) {
+        ent._bindWorld(undefined);
+      }
+      for (const [id, prev] of prevEntities.entries()) {
+        if (prev) {
+          prev._bindWorld(this);
+          this._entities.set(id, prev);
+        } else {
+          this._entities.delete(id);
+        }
+        if (prevPending.get(id)) {
+          this._pendingRemove.add(id);
+        } else {
+          this._pendingRemove.delete(id);
+        }
+      }
+      for (const [k, entry] of prevBoard.entries()) {
+        if (entry.had) {
+          this.blackboard._setRaw(k, entry.value);
+        } else {
+          this.blackboard._deleteRaw(k);
+        }
+      }
+      this._nextEntityId = prevNextEntityId;
+      this._queryCache.clear();
+      this._isCacheDirty = true;
+      this.structureVersion++;
+    };
   }
 
   /** Immediately flush pending entity removals. */
@@ -562,16 +667,21 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
     if (this._pendingRemove.size === 0) return;
     const toRemove = Array.from(this._pendingRemove);
     this._pendingRemove.clear();
+    let removed = false;
     for (const id of toRemove) {
       const entity = this._entities.get(id);
       if (entity) {
         entity._bindWorld(undefined);
         entity.clearListeners();
         this._entities.delete(id);
+        removed = true;
         this.notifyChange({ type: 'entity_removed', entity });
       }
     }
-    this.invalidateCache();
+    if (removed) {
+      this.structureVersion++;
+      this.invalidateCache();
+    }
   }
 
   /**
@@ -585,80 +695,126 @@ export class World<Events extends EventMap = EventMap> implements EntityWorldEmi
 
     const compareCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-    const canonicalize = (val: unknown): unknown => {
-      if (val === null || val === undefined) return val;
-      if (typeof val === 'bigint') return val.toString();
-      if (typeof val !== 'object') return val;
+    // 단일 패스 정규 JSON 직렬화 (중간 객체 트리 복제 제거)
+    const stringifyValue = (val: unknown): string | undefined => {
+      if (val === undefined) return undefined;
+      if (val === null) return 'null';
+      const t = typeof val;
+      if (t === 'boolean') return val ? 'true' : 'false';
+      if (t === 'number') return Number.isFinite(val as number) ? String(val) : 'null';
+      if (t === 'string') return JSON.stringify(val);
+      if (t === 'bigint') return JSON.stringify((val as bigint).toString());
+      if (t !== 'object') return undefined;
+
       if (Array.isArray(val)) {
-        return val.map((item) => canonicalize(item));
+        const parts: string[] = new Array(val.length);
+        for (let i = 0; i < val.length; i++) {
+          const item = val[i];
+          const encoded = item === undefined || typeof item === 'function' ? 'null' : stringifyValue(item);
+          parts[i] = encoded ?? 'null';
+        }
+        return '[' + parts.join(',') + ']';
       }
+
       if (val instanceof Set) {
-        return Array.from(val)
-          .map((item) => canonicalize(item))
-          .sort((a, b) => compareCodePoint(JSON.stringify(a) ?? '', JSON.stringify(b) ?? ''));
+        const parts: string[] = [];
+        for (const item of val.values()) {
+          const encoded = stringifyValue(item);
+          if (encoded !== undefined) {
+            parts.push(encoded);
+          }
+        }
+        parts.sort(compareCodePoint);
+        return '[' + parts.join(',') + ']';
       }
+
       if (val instanceof Map) {
-        return Array.from(val.entries())
-          .map(([k, v]) => [String(k), canonicalize(v)] as [string, unknown])
-          .sort((a, b) => compareCodePoint(a[0], b[0]));
+        const entries: Array<[string, string]> = [];
+        for (const [k, v] of val.entries()) {
+          const ks = String(k);
+          const vs = v === undefined || typeof v === 'function' ? 'null' : (stringifyValue(v) ?? 'null');
+          entries.push([ks, vs]);
+        }
+        entries.sort((a, b) => compareCodePoint(a[0], b[0]));
+        const parts = new Array<string>(entries.length);
+        for (let i = 0; i < entries.length; i++) {
+          parts[i] = '[' + JSON.stringify(entries[i][0]) + ',' + entries[i][1] + ']';
+        }
+        return '[' + parts.join(',') + ']';
       }
+
       const record = val as Record<string, unknown>;
-      const sortedObj: Record<string, unknown> = {};
-      for (const k of Object.keys(record).sort(compareCodePoint)) {
+      const keys = Object.keys(record).sort(compareCodePoint);
+      const parts: string[] = [];
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
         const v = record[k];
-        if (typeof v !== 'function' && v !== undefined) {
-          sortedObj[k] = canonicalize(v);
+        if (typeof v === 'function' || v === undefined) continue;
+        const encoded = stringifyValue(v);
+        if (encoded !== undefined) {
+          parts.push(JSON.stringify(k) + ':' + encoded);
         }
       }
-      return sortedObj;
+      return '{' + parts.join(',') + '}';
     };
 
     // 1. 엔티티 정렬 및 컴포넌트 정규화 (삭제 대기 제외)
-    const sortedEntityIds = Array.from(this._entities.keys())
-      .filter((id) => !this._pendingRemove.has(id))
-      .sort((a, b) => a - b);
+    const sortedEntityIds: number[] = [];
+    for (const id of this._entities.keys()) {
+      if (!this._pendingRemove.has(id)) sortedEntityIds.push(id);
+    }
+    sortedEntityIds.sort((a, b) => a - b);
 
-    const entitiesSummary = sortedEntityIds.map((id) => {
-      const ent = this._entities.get(id)!;
-      const comps = ent.allComponents
-        .map((c) => {
-          const serialized = activeRegistry?.serializeComponent(c);
-          if (serialized) {
-            return {
-              type: serialized.type,
-              data: canonicalize(serialized.data),
-            };
-          }
+    const entityParts = new Array<string>(sortedEntityIds.length);
+    for (let i = 0; i < sortedEntityIds.length; i++) {
+      const ent = this._entities.get(sortedEntityIds[i])!;
+      const comps = ent.allComponents;
+      const compEntries: Array<{ type: string; json: string }> = new Array(comps.length);
+      for (let j = 0; j < comps.length; j++) {
+        const c = comps[j];
+        const serialized = activeRegistry?.serializeComponent(c);
+        if (serialized) {
+          compEntries[j] = {
+            type: serialized.type,
+            json: stringifyValue(serialized.data) ?? '{}',
+          };
+        } else {
           const typeName = c.constructor.name;
-          const plainData: Record<string, unknown> = {};
-          for (const key of Object.keys(c).sort(compareCodePoint)) {
-            if (!key.startsWith('_') && key !== 'entity' && key !== 'entityId') {
-              plainData[key] = (c as any)[key];
+          const plainParts: string[] = [];
+          const keys = Object.keys(c).sort(compareCodePoint);
+          for (let k = 0; k < keys.length; k++) {
+            const key = keys[k];
+            if (key.startsWith('_') || key === 'entity' || key === 'entityId') continue;
+            const v = (c as any)[key];
+            if (typeof v === 'function' || v === undefined) continue;
+            const encoded = stringifyValue(v);
+            if (encoded !== undefined) {
+              plainParts.push(JSON.stringify(key) + ':' + encoded);
             }
           }
-          return { type: typeName, data: canonicalize(plainData) };
-        })
-        .sort((a, b) => compareCodePoint(a.type, b.type));
+          compEntries[j] = { type: typeName, json: '{' + plainParts.join(',') + '}' };
+        }
+      }
+      compEntries.sort((a, b) => compareCodePoint(a.type, b.type));
+      const compParts = new Array<string>(compEntries.length);
+      for (let j = 0; j < compEntries.length; j++) {
+        compParts[j] = '{"type":' + JSON.stringify(compEntries[j].type) + ',"data":' + compEntries[j].json + '}';
+      }
 
-      return {
-        id: ent.id,
-        tags: Array.from(ent.tags).sort(compareCodePoint),
-        components: comps,
-      };
-    });
+      const tags = Array.from(ent.tags).sort(compareCodePoint);
+      entityParts[i] =
+        '{"id":' + ent.id + ',"tags":' + JSON.stringify(tags) + ',"components":[' + compParts.join(',') + ']}';
+    }
 
     // 2. 블랙보드 정규화
-    const bbObj = canonicalize(this.blackboard.toRecord());
+    const bbJson = stringifyValue(this.blackboard.toRecord()) ?? '{}';
 
     // 3. PRNG 상태 (선택)
-    const prng = includePrng ? canonicalize(this.random.exportState()) : null;
+    const prngJson = includePrng ? (stringifyValue(this.random.exportState()) ?? 'null') : 'null';
 
-    const canonicalPayload = JSON.stringify({
-      entities: entitiesSummary,
-      blackboard: bbObj,
-      prng,
-      ...(options?.includeEntityIdCounter === false ? {} : { nextEntityId: this._nextEntityId }),
-    });
+    const counterPart = options?.includeEntityIdCounter === false ? '' : ',"nextEntityId":' + this._nextEntityId;
+    const canonicalPayload =
+      '{"entities":[' + entityParts.join(',') + '],"blackboard":' + bbJson + ',"prng":' + prngJson + counterPart + '}';
 
     return sha256(canonicalPayload);
   }

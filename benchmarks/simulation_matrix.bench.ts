@@ -27,9 +27,15 @@ function percentile(sorted: number[], p: number): number {
 }
 
 function measureWorkload(entityCount: number, mutationRate: number, iterations: number) {
+  const limits =
+    entityCount >= 10000
+      ? { maxItems: 1_000_000, maxBytes: 32 * 1024 * 1024 }
+      : undefined;
+
   const server = createSimulationSession<MatrixActions>({
     seed: `matrix-${entityCount}-${mutationRate}`,
     clock: { mode: 'turn' },
+    limits,
     commands: {
       mutate_batch: {
         handler: (payload, ctx) => {
@@ -47,6 +53,7 @@ function measureWorkload(entityCount: number, mutationRate: number, iterations: 
   const client = createSimulationSession<MatrixActions>({
     seed: `matrix-${entityCount}-${mutationRate}`,
     clock: { mode: 'turn' },
+    limits,
     commands: {
       mutate_batch: { handler: () => {} },
     },
@@ -58,7 +65,12 @@ function measureWorkload(entityCount: number, mutationRate: number, iterations: 
     ent.add(new PositionComponent(i % 100, Math.floor(i / 100)));
   }
 
-  const log = new SessionPatchLog({ sessionId: 'bench', maxHistoryTicks: 16 });
+  const log = new SessionPatchLog({
+    sessionId: 'bench',
+    maxHistoryTicks: 16,
+    maxHistoryBytes: entityCount >= 10000 ? 16 * 1024 * 1024 : undefined,
+    limits,
+  });
   const cp0 = log.record(server);
   client.restoreCheckpoint(cp0);
   log.ackConsumer('c1', client.tick, client.computeStateHash());
@@ -67,6 +79,7 @@ function measureWorkload(entityCount: number, mutationRate: number, iterations: 
   const mutateIds = Array.from({ length: mutateCount }, (_, idx) => idx);
 
   const stepSamples: number[] = [];
+  const recordSamples: number[] = [];
   const patchSamples: number[] = [];
   let lastCheckpointBytes = 0;
   let lastPatchBytes = 0;
@@ -87,22 +100,26 @@ function measureWorkload(entityCount: number, mutationRate: number, iterations: 
     const t1 = performance.now();
     stepSamples.push(t1 - t0);
 
+    const r0 = performance.now();
     const cp = log.record(server);
-    const cpStr = canonicalStringify(cp);
+    const r1 = performance.now();
+    recordSamples.push(r1 - r0);
+    const cpStr = canonicalStringify(cp, limits);
     if (cpStr.ok) lastCheckpointBytes = utf8ByteLength(cpStr.value);
 
     const p0 = performance.now();
     const patch = log.createPatch(i - 1, i);
     if (patch) {
-      const pStr = canonicalStringify(patch);
+      const pStr = canonicalStringify(patch, limits);
       if (pStr.ok) lastPatchBytes = utf8ByteLength(pStr.value);
-      applySessionPatch(client, patch);
+      applySessionPatch(client, patch, { limits });
     }
     const p1 = performance.now();
     patchSamples.push(p1 - p0);
   }
 
   stepSamples.sort((a, b) => a - b);
+  recordSamples.sort((a, b) => a - b);
   patchSamples.sort((a, b) => a - b);
 
   return {
@@ -111,6 +128,7 @@ function measureWorkload(entityCount: number, mutationRate: number, iterations: 
     stepP50Ms: percentile(stepSamples, 50).toFixed(3),
     stepP95Ms: percentile(stepSamples, 95).toFixed(3),
     stepP99Ms: percentile(stepSamples, 99).toFixed(3),
+    recordP50Ms: percentile(recordSamples, 50).toFixed(3),
     patchP50Ms: percentile(patchSamples, 50).toFixed(3),
     checkpointKB: (lastCheckpointBytes / 1024).toFixed(1),
     patchKB: (lastPatchBytes / 1024).toFixed(1),
@@ -121,8 +139,8 @@ const entityCounts = [100, 1000, 10000];
 const rates = [0, 0.01, 0.1, 1.0];
 
 console.log('RyuisGameCore Simulation Matrix Benchmark (Section 9)');
-console.log('Entities | MutRate | step p50/p95/p99 (ms) | patch p50 (ms) | Checkpoint KB | Patch KB');
-console.log('-'.repeat(86));
+console.log('Entities | MutRate | step p50/p95/p99 (ms) | record p50 (ms) | patch p50 (ms) | Checkpoint KB | Patch KB');
+console.log('-'.repeat(104));
 
 for (const count of entityCounts) {
   const iters = count >= 10000 ? 3 : count >= 1000 ? 10 : 25;
@@ -131,7 +149,7 @@ for (const count of entityCounts) {
     console.log(
       `${String(r.entityCount).padStart(8)} | ${r.mutationPct.padStart(7)} | ` +
         `${r.stepP50Ms} / ${r.stepP95Ms} / ${r.stepP99Ms}`.padStart(21) +
-        ` | ${r.patchP50Ms.padStart(14)} | ${r.checkpointKB.padStart(13)} | ${r.patchKB.padStart(8)}`,
+        ` | ${r.recordP50Ms.padStart(15)} | ${r.patchP50Ms.padStart(14)} | ${r.checkpointKB.padStart(13)} | ${r.patchKB.padStart(8)}`,
     );
   }
 }

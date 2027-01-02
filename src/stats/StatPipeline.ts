@@ -65,6 +65,8 @@ export class StatPipeline implements StatReader {
 
   /** 의존성 그래프: parentStat -> Set<dependentChildStat> (parent가 바뀌면 child도 dirty) */
   private _dependents: Map<string, Set<string>> = new Map();
+  /** 동적 의존성 역색인: childStat -> Set<parentStat> (defineStat 재정의 시 구 간선 정리용) */
+  private _dynamicDependencies: Map<string, Set<string>> = new Map();
 
   // ──────────────────────────────────────────────
   // 스탯 선언 및 기본값
@@ -87,6 +89,13 @@ export class StatPipeline implements StatReader {
       for (const oldDep of prevDef.dependencies) {
         this._dependents.get(oldDep)?.delete(def.name);
       }
+    }
+    const prevDynDeps = this._dynamicDependencies.get(def.name);
+    if (prevDynDeps) {
+      for (const oldDep of prevDynDeps) {
+        this._dependents.get(oldDep)?.delete(def.name);
+      }
+      this._dynamicDependencies.delete(def.name);
     }
 
     this._definitions.set(def.name, { ...def });
@@ -283,6 +292,12 @@ export class StatPipeline implements StatReader {
             this._dependents.set(depName, new Set());
           }
           this._dependents.get(depName)!.add(statName);
+          let dynSet = this._dynamicDependencies.get(statName);
+          if (!dynSet) {
+            dynSet = new Set();
+            this._dynamicDependencies.set(statName, dynSet);
+          }
+          dynSet.add(depName);
           if (this._cache.has(depName) && !this._dirty.get(depName)) {
             return this._cache.get(depName)!;
           }
@@ -302,7 +317,9 @@ export class StatPipeline implements StatReader {
     let ampSum = 0;
 
     if (mods && mods.size > 0) {
-      for (const mod of mods.values()) {
+      const sortedIds = Array.from(mods.keys()).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      for (const sourceId of sortedIds) {
+        const mod = mods.get(sourceId)!;
         const stacks = mod.stacks ?? 1;
         flatSum += (mod.flat ?? 0) * stacks;
         percentSum += (mod.percent ?? 0) * stacks;
@@ -342,6 +359,16 @@ export class StatPipeline implements StatReader {
 
   isDirty(statName: string): boolean {
     return this._dirty.get(statName) ?? true;
+  }
+
+  /**
+   * 모든 스탯 캐시를 무효화하고 전체를 dirty로 표시한다 (파생 캐시 재구성 지원).
+   */
+  invalidateAll(): void {
+    this._cache.clear();
+    for (const name of this.definedStatNames) {
+      this._dirty.set(name, true);
+    }
   }
 
   /**
@@ -389,5 +416,6 @@ export class StatPipeline implements StatReader {
     this._cache.clear();
     this._dirty.clear();
     this._dependents.clear();
+    this._dynamicDependencies.clear();
   }
 }

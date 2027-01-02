@@ -42,6 +42,83 @@ export interface SerializeOptions {
 export interface DeserializeOptions {
   /** 복원 전 기존 월드의 엔티티들을 모두 제거할지 여부 (기본: false) */
   clearWorld?: boolean;
+  /** 호출자가 이미 분리된 스냅샷을 전달하는 경우 내부 깊은 복제를 생략 (기본: false) */
+  skipClone?: boolean;
+}
+
+/**
+ * JSON.parse(JSON.stringify(value, strict))와 동일한 분리·검증 의미를 단일 패스로 수행한다.
+ */
+function detachJsonValue(value: unknown, strictJson: boolean, key: string = '', inArray: boolean = false, seen?: Set<object>): unknown {
+  if (value === null) return null;
+  const t = typeof value;
+  if (t === 'boolean' || t === 'string') return value;
+  if (t === 'number') {
+    if (!Number.isFinite(value as number)) {
+      if (strictJson) throw new Error('Non-JSON value in serialized world at ' + key);
+      return null;
+    }
+    return Object.is(value, -0) ? 0 : value;
+  }
+  if (t === 'undefined') {
+    if (inArray) {
+      if (strictJson) throw new Error('Non-JSON value in serialized world at ' + key);
+      return null;
+    }
+    return undefined;
+  }
+  if (t === 'function' || t === 'symbol' || t === 'bigint') {
+    if (strictJson) throw new Error('Non-JSON value in serialized world at ' + key);
+    if (t === 'bigint') throw new TypeError('Do not know how to serialize a BigInt');
+    return inArray ? null : undefined;
+  }
+
+  const obj = value as object;
+  if (strictJson && (obj instanceof Map || obj instanceof Set)) {
+    throw new Error('Non-JSON value in serialized world at ' + key);
+  }
+  const activeSeen = seen ?? new Set<object>();
+  if (activeSeen.has(obj)) {
+    throw new TypeError('Converting circular structure to JSON');
+  }
+
+  if (typeof (obj as { toJSON?: unknown }).toJSON === 'function') {
+    const converted = (obj as { toJSON: (k: string) => unknown }).toJSON(key);
+    if (converted !== obj) {
+      return detachJsonValue(converted, strictJson, key, inArray, activeSeen);
+    }
+  }
+
+  activeSeen.add(obj);
+  try {
+    if (Array.isArray(obj)) {
+      const out = new Array(obj.length);
+      for (let i = 0; i < obj.length; i++) {
+        out[i] = detachJsonValue(obj[i], strictJson, String(i), true, activeSeen);
+      }
+      return out;
+    }
+
+    const record = obj as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    const keys = Object.keys(record);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const v = record[k];
+      if (v === undefined) continue;
+      if (typeof v === 'function' || typeof v === 'symbol') {
+        if (strictJson) throw new Error('Non-JSON value in serialized world at ' + k);
+        continue;
+      }
+      const detached = detachJsonValue(v, strictJson, k, false, activeSeen);
+      if (detached !== undefined) {
+        out[k] = detached;
+      }
+    }
+    return out;
+  } finally {
+    activeSeen.delete(obj);
+  }
 }
 
 export class WorldSerializer {
@@ -80,22 +157,15 @@ export class WorldSerializer {
     }
 
     // Detach nested component/blackboard data using the save format's JSON semantics.
-    const strict = options?.strictJson ? function (this: unknown, key: string, value: unknown) {
-      if ((typeof value === 'number' && !Number.isFinite(value)) || typeof value === 'function' ||
-          typeof value === 'symbol' || value instanceof Map || value instanceof Set ||
-          (Array.isArray(this) && value === undefined)) {
-        throw new Error('Non-JSON value in serialized world at ' + key);
-      }
-      return value;
-    } : undefined;
-    return JSON.parse(JSON.stringify({
+    const rawWorld: SerializedWorld = {
       version: '1.0',
       timestamp: Date.now(),
       entities: serializedEntities,
       nextEntityId: world.nextEntityId,
       blackboard: world.blackboard ? world.blackboard.toJSON() : undefined,
       prngState: (options?.includePrngState && world.random) ? world.random.exportState() : undefined,
-    }, strict));
+    };
+    return detachJsonValue(rawWorld, Boolean(options?.strictJson)) as SerializedWorld;
   }
 
   /**
@@ -114,7 +184,12 @@ export class WorldSerializer {
     targetWorld: World<any>,
     options?: DeserializeOptions,
   ): Entity[] {
-    const parsed: SerializedWorld = typeof data === 'string' ? JSON.parse(data) : JSON.parse(JSON.stringify(data));
+    const parsed: SerializedWorld =
+      typeof data === 'string'
+        ? JSON.parse(data)
+        : options?.skipClone
+          ? data
+          : (detachJsonValue(data, false) as SerializedWorld);
 
     if (options?.clearWorld) {
       targetWorld.clearEntities();

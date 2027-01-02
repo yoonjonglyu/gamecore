@@ -75,7 +75,7 @@ export class Entity {
     const comp = this.get(type);
     if (comp) {
       this.notifyChange({ type: 'component_changed', componentType: type, component: comp });
-      this._worldEmitter?.emitComponentUpdated(this.id, type.name, comp);
+      this._worldEmitter?.emitComponentUpdated(this.id, type.name, comp, false);
     }
   }
 
@@ -220,7 +220,7 @@ export class Entity {
 }
 
 export interface EntityWorldEmitter {
-  emitComponentUpdated(entityId: number, componentName: string, component: Component): void;
+  emitComponentUpdated(entityId: number, componentName: string, component: Component, isStructural?: boolean): void;
   emitComponentRemoved(entityId: number, componentName: string): void;
 }
 

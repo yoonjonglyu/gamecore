@@ -54,16 +54,45 @@ function normalize(q: Quaternion): Quaternion {
 
 /** Project a trusted, detached checkpoint. No Entity, loader or renderer crosses this boundary. */
 export function captureRenderSnapshot3D(
-  source: { readonly generation: number; captureCheckpoint(): Checkpoint },
+  source: {
+    readonly generation: number;
+    captureCheckpoint(): Checkpoint;
+    _captureCommittedRenderInput?: () => {
+      manifestId: string;
+      generation: number;
+      tick: number;
+      stateHash: string;
+      entities: readonly SerializedEntity[];
+    };
+  },
   sessionId: string,
   project: (entity: Readonly<SerializedEntity>) => RenderPose3D | undefined,
 ): RenderSnapshot3D {
   check(sessionId.trim().length > 0, 'Missing session ID');
-  const generation = source.generation;
-  const cp = source.captureCheckpoint();
-  const { tick } = cp.state;
+  let manifestId: string;
+  let generation: number;
+  let tick: number;
+  let stateHash: string;
+  let entities: readonly SerializedEntity[];
+
+  if (typeof source._captureCommittedRenderInput === 'function') {
+    const light = source._captureCommittedRenderInput();
+    manifestId = light.manifestId;
+    generation = light.generation;
+    tick = light.tick;
+    stateHash = light.stateHash;
+    entities = light.entities;
+  } else {
+    generation = source.generation;
+    const cp = source.captureCheckpoint();
+    manifestId = cp.manifestId;
+    tick = cp.state.tick;
+    stateHash = cp.stateHash;
+    entities = (cp.state.world as unknown as SerializedWorld).entities;
+  }
+
   const poses: Array<RenderPose3D & { id: number }> = [];
-  for (const entity of (cp.state.world as unknown as SerializedWorld).entities) {
+  for (const entity of entities) {
     const id = entity.id;
     const pose = project(entity);
     if (!pose) continue;
@@ -84,8 +113,8 @@ export function captureRenderSnapshot3D(
       }) } : {}),
     }));
   }
-  return Object.freeze({ sessionId, generation, tick, manifestId: cp.manifestId,
-    stateHash: cp.stateHash, poses: Object.freeze(poses) });
+  return Object.freeze({ sessionId, generation, tick, manifestId,
+    stateHash, poses: Object.freeze(poses) });
 }
 
 /** Shortest-arc normalized linear interpolation for consecutive presentation poses. */

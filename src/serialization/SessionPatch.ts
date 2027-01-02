@@ -82,6 +82,8 @@ interface HistoryEntry {
   state: SessionState;
   checkpoint: Checkpoint;
   byteSize: number;
+  entityMap: Map<number, SerializedEntity>;
+  entitySignatures: Map<number, string>;
 }
 
 interface ConsumerCursor {
@@ -103,32 +105,48 @@ export interface SessionPatchLogOptions {
 /**
  * 두 정규 SessionState 간의 최소 PatchOp 목록을 계산한다.
  * 반복 쓰기는 최종 상태로 합쳐지고, 원상복귀된 변경은 생략된다.
+ * 사전 계산된 엔티티 맵·시그니처가 주어지면 미변경 엔티티 비교를 O(1)로 건너뛴다.
  */
-export function computePatchOps(baseState: SessionState, targetState: SessionState): PatchOp[] {
+export function computePatchOps(
+  baseState: SessionState,
+  targetState: SessionState,
+  baseCache?: { entityMap: Map<number, SerializedEntity>; entitySignatures: Map<number, string> },
+  targetCache?: { entityMap: Map<number, SerializedEntity>; entitySignatures: Map<number, string> },
+): PatchOp[] {
   const baseWorld = baseState.world as unknown as SerializedWorld;
   const targetWorld = targetState.world as unknown as SerializedWorld;
 
-  const baseEntities = new Map<number, SerializedEntity>();
-  for (const e of baseWorld.entities ?? []) {
-    baseEntities.set(e.id, e);
+  const baseEntities = baseCache?.entityMap ?? new Map<number, SerializedEntity>();
+  if (!baseCache) {
+    for (const e of baseWorld.entities ?? []) {
+      baseEntities.set(e.id, e);
+    }
   }
-  const targetEntities = new Map<number, SerializedEntity>();
-  for (const e of targetWorld.entities ?? []) {
-    targetEntities.set(e.id, e);
+  const targetEntities = targetCache?.entityMap ?? new Map<number, SerializedEntity>();
+  if (!targetCache) {
+    for (const e of targetWorld.entities ?? []) {
+      targetEntities.set(e.id, e);
+    }
   }
+
+  const baseSigs = baseCache?.entitySignatures;
+  const targetSigs = targetCache?.entitySignatures;
 
   const ops: PatchOp[] = [];
 
   // 1. 삭제된 엔티티 (ID 오름차순)
-  const removedIds = Array.from(baseEntities.keys())
-    .filter((id) => !targetEntities.has(id))
-    .sort((a, b) => a - b);
+  const removedIds: number[] = [];
+  for (const id of baseEntities.keys()) {
+    if (!targetEntities.has(id)) removedIds.push(id);
+  }
+  if (removedIds.length > 1) removedIds.sort((a, b) => a - b);
   for (const id of removedIds) {
     ops.push({ op: 'remove', key: String(id) });
   }
 
   // 2. 신규 엔티티 및 기존 엔티티 변경 (ID 오름차순)
-  const targetIds = Array.from(targetEntities.keys()).sort((a, b) => a - b);
+  const targetIds = Array.from(targetEntities.keys());
+  if (targetIds.length > 1) targetIds.sort((a, b) => a - b);
   for (const id of targetIds) {
     const nextEnt = targetEntities.get(id)!;
     const prevEnt = baseEntities.get(id);
@@ -142,10 +160,15 @@ export function computePatchOps(baseState: SessionState, targetState: SessionSta
       continue;
     }
 
+    // 사전 계산된 엔티티 시그니처가 같으면 태그/컴포넌트 비교를 완전히 건너뛴다.
+    if (baseSigs && targetSigs && baseSigs.get(id) === targetSigs.get(id)) {
+      continue;
+    }
+
     // 태그 변경 확인 (정렬 배열 비교)
     const prevTags = [...prevEnt.tags].sort(compareCodePoint);
     const nextTags = [...nextEnt.tags].sort(compareCodePoint);
-    if (JSON.stringify(prevTags) !== JSON.stringify(nextTags)) {
+    if (prevTags.length !== nextTags.length || prevTags.some((t, idx) => t !== nextTags[idx])) {
       ops.push({
         op: 'tags',
         key: String(id),
@@ -160,15 +183,18 @@ export function computePatchOps(baseState: SessionState, targetState: SessionSta
     for (const c of nextEnt.components) nextComps.set(c.type, c);
 
     // 삭제된 컴포넌트
-    const droppedTypes = Array.from(prevComps.keys())
-      .filter((t) => !nextComps.has(t))
-      .sort(compareCodePoint);
+    const droppedTypes: string[] = [];
+    for (const t of prevComps.keys()) {
+      if (!nextComps.has(t)) droppedTypes.push(t);
+    }
+    if (droppedTypes.length > 1) droppedTypes.sort(compareCodePoint);
     for (const compType of droppedTypes) {
       ops.push({ op: 'drop', key: `${id}:${compType}` });
     }
 
     // 추가/변경된 컴포넌트
-    const nextTypes = Array.from(nextComps.keys()).sort(compareCodePoint);
+    const nextTypes = Array.from(nextComps.keys());
+    if (nextTypes.length > 1) nextTypes.sort(compareCodePoint);
     for (const compType of nextTypes) {
       const nextComp = nextComps.get(compType)!;
       const prevComp = prevComps.get(compType);
@@ -250,10 +276,22 @@ export class SessionPatchLog {
    * 세션의 현재 확정 체크포인트를 이력에 기록하고 보존 상한(틱·바이트)을 적용한다.
    */
   record(session: SimulationSession<any, any>): Checkpoint {
-    const checkpoint = session.captureCheckpoint();
-    const serialized = canonicalStringify(checkpoint, this._limits);
-    if (!serialized.ok) throw new Error(serialized.message);
-    const byteSize = utf8ByteLength(serialized.value);
+    let checkpoint: Checkpoint;
+    let byteSize: number;
+
+    if (typeof (session as any)._captureCheckpointWithMeta === 'function' && !this._limits) {
+      const meta = (session as any)._captureCheckpointWithMeta() as {
+        checkpoint: Checkpoint;
+        byteSize: number;
+      };
+      checkpoint = meta.checkpoint;
+      byteSize = meta.byteSize;
+    } else {
+      checkpoint = session.captureCheckpoint();
+      const serialized = canonicalStringify(checkpoint, this._limits);
+      if (!serialized.ok) throw new Error(serialized.message);
+      byteSize = utf8ByteLength(serialized.value);
+    }
 
     // 롤백 등으로 이전 틱으로 되돌아간 경우 이후 이력 정리
     for (const t of Array.from(this._history.keys())) {
@@ -264,18 +302,28 @@ export class SessionPatchLog {
       }
     }
 
+    const worldData = checkpoint.state.world as unknown as SerializedWorld;
+    const entityMap = new Map<number, SerializedEntity>();
+    const entitySignatures = new Map<number, string>();
+    for (const ent of worldData.entities ?? []) {
+      entityMap.set(ent.id, ent);
+      entitySignatures.set(ent.id, JSON.stringify(ent));
+    }
+
     this._history.set(checkpoint.state.tick, {
       tick: checkpoint.state.tick,
       hash: checkpoint.stateHash,
       state: checkpoint.state,
       checkpoint,
       byteSize,
+      entityMap,
+      entitySignatures,
     });
     this._totalBytes += byteSize;
     this._latestTick = checkpoint.state.tick;
 
     this._enforceRetention();
-    return JSON.parse(serialized.value) as Checkpoint;
+    return JSON.parse(JSON.stringify(checkpoint)) as Checkpoint;
   }
 
   /**
@@ -309,7 +357,7 @@ export class SessionPatchLog {
     const target = this._history.get(targetTick);
     if (!base || !target || targetTick <= baseTick) return undefined;
 
-    const ops = computePatchOps(base.state, target.state);
+    const ops = computePatchOps(base.state, target.state, base, target);
     const targetWorld = target.state.world as unknown as SerializedWorld;
 
     const tail: PatchTail = {
@@ -473,6 +521,11 @@ function applyValidatedPatch(
       needsCheckpoint: true,
       message: `Unsupported patch hashSchema '${String(patch.hashSchema)}'`,
     };
+  }
+
+  // O(K) 외과적 패치 적용 지원 세션이면 전용 경로 사용 (중복 체크포인트 직렬화 제거)
+  if (typeof (session as any)._applyVerifiedPatch === 'function') {
+    return (session as any)._applyVerifiedPatch(patch, options);
   }
 
   const currentCp = session.captureCheckpoint();

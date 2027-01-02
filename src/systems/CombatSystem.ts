@@ -126,10 +126,11 @@ export class CombatSystem extends System<CoreEvents> {
 
     const entityMap = new Map(entities.map((e) => [e.id, e]));
 
-    for (const req of this._pendingAttacks) {
+    const queue = this._pendingAttacks;
+    this._pendingAttacks = [];
+    for (const req of queue) {
       this._processAttack(req, entityMap);
     }
-    this._pendingAttacks = [];
   }
 
   private _processAttack(
@@ -324,7 +325,7 @@ export class CombatSystem extends System<CoreEvents> {
           delta: nextAttackerHp - prevAttackerHp,
         });
       }
-      if (ctx.reflectedDamage > 0 && nextAttackerHp <= 0) {
+      if (ctx.reflectedDamage > 0 && prevAttackerHp > 0 && nextAttackerHp <= 0 && req.attackerId !== req.targetId) {
         this.bus.emit('stats:died', { entityId: req.attackerId, killerId: req.targetId });
       }
     }

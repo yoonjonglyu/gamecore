@@ -325,6 +325,7 @@ export type {
   Clock,
   ActionPayloadMap,
   Input,
+  SessionFact,
   SystemStateCodec,
   SessionSystemEntry,
   CommandContext,
@@ -343,6 +344,17 @@ export type {
   SessionAdvanceResult,
   SimulationSessionOptions,
 } from './simulation/SimulationSession';
+export {
+  SessionReplayRecorder,
+  verifySessionReplay,
+} from './simulation/SessionReplay';
+export type {
+  SessionReplayCheckpoint,
+  SessionReplayData,
+  SessionReplayDivergence,
+  SessionReplayResult,
+  SessionReplayRecorderOptions,
+} from './simulation/SessionReplay';
 export {
   DEFAULT_CANONICAL_LIMITS,
   compareCodePoint,

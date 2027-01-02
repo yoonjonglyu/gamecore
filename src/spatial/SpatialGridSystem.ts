@@ -79,6 +79,15 @@ export class SpatialGridSystem extends System {
     return this.grid.queryAABB(minX, minY, maxX, maxY);
   }
 
+  /**
+   * 체크포인트 복원·패치 적용 후 파생 공간 인덱스를 전체 재구성합니다.
+   */
+  rebuildDerivedState(entities: Entity[]): void {
+    this.grid.clear();
+    this._lastPositions.clear();
+    this.update(entities);
+  }
+
   onDestroy(): void {
     this.grid.clear();
     this._lastPositions.clear();

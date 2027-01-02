@@ -243,11 +243,20 @@ console.log(verify.completed, verify.desynced); // true, false
 ### 벤치마크 (`pnpm run bench`, Node `v22.17.1` 실측)
 | 워크로드 | 처리량 (ops/s) | 평균 지연 (ms/op) |
 |---|---|---|
-| `ECS queryEntities (1000 entities)` | `10,220 ops/s` | `0.0978 ms/op` |
-| `SpatialHashGrid queryRadius (1000 entities)` | `34,570 ops/s` | `0.0289 ms/op` |
-| `World.hash() (100 entities)` | `616 ops/s` | `1.6223 ms/op` |
-| `WorldDiffer.createDelta() (100 entities)` | `2,757 ops/s` | `0.3627 ms/op` |
-| `CommandBus + FixedStepRunner.step(1)` | `37,671 ops/s` | `0.0265 ms/op` |
+| `ECS queryEntities (1000 entities)` | `26,615 ops/s` | `0.0376 ms/op` |
+| `SpatialHashGrid queryRadius (1000 entities)` | `62,275 ops/s` | `0.0161 ms/op` |
+| `World.hash() (100 entities)` | `701 ops/s` | `1.4267 ms/op` |
+| `WorldDiffer.createDelta() (100 entities)` | `1,925 ops/s` | `0.5194 ms/op` |
+| `CommandBus + FixedStepRunner.step(1)` | `62,698 ops/s` | `0.0159 ms/op` |
+
+### 시뮬레이션 세션 부하 매트릭스 (`pnpm run bench:matrix`)
+Node `v22.17.1` 기준 (`benchmarks/simulation_matrix.bench.ts`, 환경 의존):
+
+| 엔티티 수 | 변경률 | `step p50` | `record p50` | `patch p50` | Checkpoint KB | Patch KB |
+|---:|---:|---:|---:|---:|---:|---:|
+| `100` | `0%` / `1%` / `10%` / `100%` | `1.29` / `1.13` / `1.53` / `1.79 ms` | `2.50` / `2.07` / `2.62` / `2.89 ms` | `2.44` / `2.15` / `3.46` / `11.25 ms` | `22–24 KB` | `0.5–12.5 KB` |
+| `1,000` | `0%` / `1%` / `10%` / `100%` | `17.66` / `11.73` / `12.84` / `16.93 ms` | `27.55` / `20.66` / `20.84` / `30.94 ms` | `31.07` / `22.46` / `26.06` / `116.05 ms` | `215–216 KB` | `0.5–121.5 KB` |
+| `10,000` | `0%` / `1%` / `10%` / `100%` | `231.04` / `194.07` / `176.15` / `248.07 ms` | `490.16` / `480.14` / `489.03` / `534.81 ms` | `400.98` / `405.05` / `457.84` / `1578.94 ms` | `2146–2166 KB` | `0.5–1210.4 KB` |
 
 ---
 
@@ -291,6 +300,18 @@ console.log(verify.completed, verify.desynced); // true, false
 * **세션별 변경 추적 & 패치 수렴 (`SessionPatchLog`, `applySessionPatch`)**: 틱·바이트 상한이 있는 세션 이력과 소비자별 확인 커서(`ackConsumer`/`pullSync`), 반복 쓰기 병합 및 원상복귀 생략 패치, 난수/타이머만 바뀐 틱의 `tail` 수렴, 커서 만료 시 전체 체크포인트 자동 전환을 제공합니다.
 * **8개 진입점 무결성 검증 & `/core` 코덱 분리 (`pnpm run smoke`)**: 8개 패키지 진입점의 ESM/CJS 및 `.d.ts`/`.d.cts` 선언, 비-React 경로 격리, 루트-하위 경로 생성자 동일성 및 번들 크기를 검증합니다. `World`와 `SimulationSession`은 `ComponentSerializerLookup` / `SessionWorldSerializer` 주입과 `ComponentRegistry.createEmpty()`를 통해 `ryuis-gamecore/core`에서 도메인 컴포넌트 정적 의존성을 분리합니다.
 * **결정론적 3D 공간 그리드 & 부하 매트릭스 (`SpatialHashGrid3D`, `pnpm run bench:matrix`)**: 명시적 단위·좌표계와 `(distanceSq, id)` 동률 규칙을 갖춘 3D 공간 질의 모듈 및 엔티티 `100 / 1,000 / 10,000` × 변경률 `0%–100%` 부하 벤치마크(`benchmarks/simulation_matrix.bench.ts`)를 제공합니다.
+* **세션 런타임 확장 (`phaseStructuralIsolation`, `SessionFact`, `SessionReplayRecorder`, `derived` 자동 재구성)**: 단계 경계 구조 변경 격리 옵션, 틱 커밋 성공 시에만 일괄 발행되는 `SessionFact` (`emitFact` / `subscribeFacts`), 복원·외과적 패치 후 `state: 'derived'` 자동 재구성(`SpatialGridSystem.rebuildDerivedState`), 빈 틱 재생과 최초 분기 진단(`firstDiffPath`, `rngUsageCounts`)을 지원하는 세션 전용 재생 로그(`SessionReplayRecorder` / `verifySessionReplay`)를 제공합니다.
+
+### `GameWorldManager` vs `SimulationSession` 선택 가이드
+
+| 기준 | `GameWorldManager` (표준 파사드) | `SimulationSession` (엄격 결정론 런타임) |
+|---|---|---|
+| **권장 시나리오** | 싱글플레이 RPG·방치형·로그라이크, 빠른 프로토타이핑, React/Canvas UI | 서버 권위 멀티플레이, 롤백·예측 보정, 리플레이 검증, 체크포인트 연속 실행 |
+| **시스템 순서** | `System.priority` 내림차순 | `compileSystemGraph` 정적 컴파일(`decision → resolve → movement → index`), 순환·RW/WW 충돌 거절 |
+| **시계·타이머** | `FixedStepRunner` (ms) + 클로저 기반 `TimerScheduler` | 엄격한 `realtime`(정수 `stepUs` + 반올림 오차 이월) / `turn` + 직렬화 `DeterministicTaskScheduler` |
+| **난수(RNG)** | 단일 공유 `world.random` (PCG32) | 등록 순서 독립 이름별 `RngStreamManager` 스트림 및 소비 횟수 추적 |
+| **동기화·복원** | `WorldDiffer` + `SnapshotBuffer` | 완전 `Checkpoint` 원자적 롤백, `SessionPatchLog` O(K) 외과적 패치, `SessionReplayRecorder` |
+| **결과 발행** | 동기 `EventBus` | 커밋 완료 후 일괄 `SessionFact` 발행(`emitFact` / `subscribeFacts`) |
 
 ---
 

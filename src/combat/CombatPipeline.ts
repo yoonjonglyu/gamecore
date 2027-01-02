@@ -218,7 +218,7 @@ export class DefaultPostHitMiddleware implements CombatMiddleware {
   onPostHit(ctx: CombatContext): void {
     // 흡혈 처리
     if (ctx.lifestealRatio > 0 && ctx.effectiveHpDamage > 0) {
-      ctx.lifestealAmount = Math.round(ctx.effectiveHpDamage * ctx.lifestealRatio);
+      ctx.lifestealAmount = applyRounding(ctx.effectiveHpDamage * ctx.lifestealRatio, ctx.rounding);
       if (ctx.lifestealAmount > 0) {
         const attackerStats = ctx.attacker.get(StatsComponent);
         const attackerExt = ctx.attacker.get(ExtendedStatsComponent);
@@ -232,7 +232,7 @@ export class DefaultPostHitMiddleware implements CombatMiddleware {
 
     // 반사 피해 처리
     if (ctx.reflectedRatio > 0 && ctx.effectiveHpDamage > 0) {
-      ctx.reflectedDamage = Math.round(ctx.effectiveHpDamage * ctx.reflectedRatio);
+      ctx.reflectedDamage = applyRounding(ctx.effectiveHpDamage * ctx.reflectedRatio, ctx.rounding);
       if (ctx.reflectedDamage > 0) {
         const attackerStats = ctx.attacker.get(StatsComponent);
         const attackerExt = ctx.attacker.get(ExtendedStatsComponent);
