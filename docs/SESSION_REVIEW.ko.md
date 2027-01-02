@@ -89,3 +89,5 @@ pnpm run smoke
 - 옵트인 `incrementalHashing: true`(버킷 머클 루트 해싱 + `ctx.edit()` + `SessionPatchLog` 캐시 재사용 + O(K + B) 외과적 패치 검증)를 구현해 10,000 엔티티 기준 `0%` 변경 `step p50`가 `182.77 → 0.04 ms` (**4,458×**), `1%` 변경 `step p50` / `patch p50`가 `172.03 → 2.46 ms` (**70×**) / `347.68 → 2.71 ms` (**128×**)로 단축되었습니다.
 - `WorldDiffer` 시그니처/블랙보드 캐싱으로 처리량을 `2,238 ops/s`로 끌어올렸습니다.
 - 턴키 권위 멀티플레이어 계층(`ryuis-gamecore/net`: `SyncProtocol`, `SimulatedNetworkLink`, `AuthoritativeRoom`, `ClientSessionAgent`)과 `04 · Net Sync Lab` (`/net-sync`)을 추가하고 `ClientSessionAgent`의 유실 `sync_request` 고정 버그를 수정했으며, **40개 테스트 파일 / 332개 테스트**, 9개 진입점·NodeNext 선언, 10,000틱 3D 골든 트레이스, 패킷 유실 Net Sync Lab 수렴, tarball 설치 검증을 모두 통과했습니다.
+
+- 최종 릴리즈 검토: 동기화 메시지·계정/세션 범위·체크포인트 상태 무결성을 보강하고 회귀 테스트 5개를 추가했습니다. **40개 테스트 파일 / 337개 테스트**, 타입/빌드, 9개 진입점·선언, 6개 예제, Edge 모바일·탐색, 격리 패키지 검증을 통과했습니다. [릴리즈 가이드](./RELEASE_1_4.ko.md) 참고.

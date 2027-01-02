@@ -40,6 +40,8 @@ export interface AuthoritativeRoomOptions<
   transport: ServerTransport;
   patchLog?: SessionPatchLog;
   limits?: CanonicalLimits;
+  /** Host admission check: bind the authenticated transport identity to the claimed actor. Required for untrusted networks. */
+  authorizeJoin?: (clientId: string, actor: string) => true | string;
   /** 입력 권한 검사기 (기본값: `input.actor === actor` 강제) */
   authorizeInput?: (clientId: string, actor: string, input: Input<C>) => true | string;
   /** 틱당 클라이언트당 허용 최대 입력 수 (기본값: 32) */
@@ -77,6 +79,7 @@ export class AuthoritativeRoom<
 
   private readonly _transport: ServerTransport;
   private readonly _limits?: CanonicalLimits;
+  private readonly _authorizeJoin?: (clientId: string, actor: string) => true | string;
   private readonly _authorizeInput: (clientId: string, actor: string, input: Input<C>) => true | string;
   private readonly _maxInputsPerClientPerTick: number;
   private readonly _syncEveryTicks: number;
@@ -92,6 +95,7 @@ export class AuthoritativeRoom<
     this.session = options.session;
     this._transport = options.transport;
     this._limits = options.limits;
+    this._authorizeJoin = options.authorizeJoin;
     this._authorizeInput =
       options.authorizeInput ??
       ((_clientId, actor, input) =>
@@ -276,7 +280,7 @@ export class AuthoritativeRoom<
 
     switch (msg.kind) {
       case 'join': {
-        if (msg.manifestId !== undefined && msg.manifestId !== this.session.manifestId) {
+        if (msg.manifestId !== this.session.manifestId) {
           this._send(transportClientId, {
             v: SYNC_PROTOCOL_VERSION,
             kind: 'error',
@@ -285,8 +289,26 @@ export class AuthoritativeRoom<
           });
           return;
         }
+        const existing = this._peers.get(transportClientId);
+        let admission: true | string = true;
+        if (this._authorizeJoin) {
+          try {
+            const decision = this._authorizeJoin(transportClientId, msg.actor);
+            admission = decision === true ? true : typeof decision === 'string' ? decision : 'Join authorization denied';
+          } catch {
+            admission = 'Join authorization failed';
+          }
+        }
+        if (admission !== true || (existing && existing.actor !== msg.actor)) {
+          this._send(transportClientId, {
+            v: SYNC_PROTOCOL_VERSION, kind: 'error', code: 'join_denied',
+            message: admission !== true ? admission : 'Actor cannot change on an existing peer',
+          });
+          return;
+        }
         const currentHash = this.session.computeStateHash();
-        const peer: InternalPeer = {
+        // Duplicate/retried join refreshes the snapshot, not identity or per-tick quota.
+        const peer: InternalPeer = existing ?? {
           clientId: transportClientId,
           actor: msg.actor,
           joinedAtTick: this.session.tick,
@@ -295,7 +317,7 @@ export class AuthoritativeRoom<
           inputsThisTick: 0,
         };
         this._peers.set(transportClientId, peer);
-        this.patchLog.removeConsumer(transportClientId);
+        if (!existing) this.patchLog.removeConsumer(transportClientId);
 
         this._send(transportClientId, {
           v: SYNC_PROTOCOL_VERSION,
@@ -382,7 +404,7 @@ export class AuthoritativeRoom<
       case 'ack': {
         const peer = this._peers.get(transportClientId);
         if (!peer) return;
-        if (msg.tick >= peer.ackedTick) {
+        if (msg.tick >= peer.ackedTick && msg.tick <= this.session.tick) {
           peer.ackedTick = msg.tick;
           peer.ackedHash = msg.hash;
           this.patchLog.ackConsumer(transportClientId, msg.tick, msg.hash);

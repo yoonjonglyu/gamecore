@@ -120,6 +120,13 @@ function isNonEmptySafeId(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && !RESERVED_KEYS.has(value);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+function isTick(value: unknown): boolean {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
 function isValidWireShape(msg: unknown): msg is WireMessage {
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return false;
   const m = msg as Record<string, unknown>;
@@ -189,12 +196,22 @@ function isValidWireShape(msg: unknown): msg is WireMessage {
     case 'sync': {
       if (!isNonEmptySafeId(m.sessionId)) return false;
       const payload = m.payload as Record<string, unknown> | undefined;
-      return Boolean(
-        payload &&
-          typeof payload === 'object' &&
-          !Array.isArray(payload) &&
-          (payload.kind === 'up_to_date' || payload.kind === 'patch' || payload.kind === 'checkpoint'),
-      );
+      if (!isRecord(payload)) return false;
+      if (payload.kind === 'up_to_date') return isTick(payload.tick) && typeof payload.hash === 'string';
+      if (payload.kind === 'patch') {
+        const patch = payload.patch;
+        return isRecord(patch) && patch.session === m.sessionId && typeof patch.manifestId === 'string' &&
+          patch.hashSchema === 1 && isTick(patch.tick) && isTick(patch.baseTick) &&
+          typeof patch.hash === 'string' && typeof patch.baseHash === 'string' &&
+          Array.isArray(patch.ops) && isRecord(patch.tail);
+      }
+      if (payload.kind === 'checkpoint') {
+        const cp = payload.checkpoint;
+        return isRecord(cp) && cp.format === 1 && cp.hashSchema === 1 &&
+          typeof cp.manifestId === 'string' && typeof cp.stateHash === 'string' &&
+          isRecord(cp.clock) && isRecord(cp.state) && isTick(cp.state.tick) && isRecord(cp.ingress);
+      }
+      return false;
     }
     case 'error':
       return typeof m.code === 'string' && typeof m.message === 'string';

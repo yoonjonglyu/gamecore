@@ -224,7 +224,9 @@ export class SessionReconciler<
    * 서버 확정 체크포인트와 로컬 예측 상태를 대조하고, 불일치 시 롤백 후 미확인 입력을 재실행한다.
    */
   reconcileWithCheckpoint(checkpoint: Checkpoint): SessionReconcileResult {
-    if (!checkpoint || typeof checkpoint !== 'object' || !checkpoint.state) {
+    if (!checkpoint || typeof checkpoint !== 'object' || checkpoint.format !== 1 || checkpoint.hashSchema !== 1 ||
+        !checkpoint.state || !Number.isSafeInteger(checkpoint.state.tick) || checkpoint.state.tick < 0 ||
+        !checkpoint.clock || typeof checkpoint.stateHash !== 'string') {
       return {
         ok: false,
         code: 'invalid_checkpoint',
@@ -239,6 +241,17 @@ export class SessionReconciler<
         needsCheckpoint: true,
         message: `Manifest mismatch: expected '${this.session.manifestId}', got '${String(checkpoint.manifestId)}'`,
       };
+    }
+
+    // A claimed matching hash does not validate the supplied state. Verify before
+    // storing a new confirmed checkpoint, including the prediction fast path.
+    try {
+      const verified = this.session._hashStateObject(checkpoint.manifestId, checkpoint.clock, checkpoint.state, this._limits);
+      if (!verified.ok || verified.value !== checkpoint.stateHash) {
+        return { ok: false, code: 'hash_mismatch', needsCheckpoint: true, message: 'Checkpoint state hash mismatch' };
+      }
+    } catch {
+      return { ok: false, code: 'invalid_checkpoint', needsCheckpoint: true, message: 'Malformed checkpoint state' };
     }
 
     // 이미 확정된 과거 틱 이하의 중복 체크포인트는 무시

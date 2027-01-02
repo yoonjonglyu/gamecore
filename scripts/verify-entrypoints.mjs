@@ -1,6 +1,6 @@
 /**
  * P1 / ADR 04 — 8개 패키지 진입점(ESM/CJS + .d.ts/.d.cts) 무결성, 생성자 동일성 및 번들 크기 검증 스크립트.
- * React 없는 환경에서 비-React 7개 진입점이 정상 로드되는지 확인한다.
+ * React 없는 환경에서 비-React 8개 진입점이 정상 로드되는지 확인한다.
  */
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -33,7 +33,7 @@ if (allEntryKeys.length < 9) {
 
 const report = [];
 
-// 1. 모든 8개 진입점의 dist 산출물(.js, .cjs, .d.ts, .d.cts) 존재 및 크기 확인
+// 1. 모든 9개 진입점의 dist 산출물(.js, .cjs, .d.ts, .d.cts) 존재 및 크기 확인
 for (const key of allEntryKeys) {
   const entry = pkg.exports[key];
   const files = {

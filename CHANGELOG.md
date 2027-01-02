@@ -7,6 +7,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [1.4.0] - 2027-01-02
 
+[Release and upgrade guide](docs/RELEASE_1_4.md) · [한국어](docs/RELEASE_1_4.ko.md). Final review: 337 tests / 40 suites; nine exports, six sample worlds, 10,000-tick golden trace, Edge controls and isolated tarball passed.
+
 ### Added
 - **Turnkey Authoritative Multiplayer Layer (`ryuis-gamecore/net`)**: Added 9th package entrypoint exporting `SYNC_PROTOCOL_VERSION`, `encodeWireMessage`/`decodeWireMessage` (strict canonical JSON validation), `ClientTransport`/`ServerTransport` interfaces, deterministic `SimulatedNetworkLink` (latency, jitter, drop, duplicate, reorder, `wireEncode`), `AuthoritativeRoom` (manifest check, actor-spoofing guard, per-tick input rate limits, auto replay recording, late-join sync), and `ClientSessionAgent` (prediction, fast-path/rollback, lost-ACK recovery, automatic `sync_request`).
 - **04 · Net Sync Lab Browser Sample**: Added `examples/browser-samples/netsync.mjs` & `netsync.html` (`/net-sync`), linked across all four sample worlds (`01 Rune Vault`, `02 Authority Lab`, `03 Relay Yard`, `04 Net Sync Lab`), and covered lossy packet convergence in `pnpm run verify:examples` plus `tests/net_authoritative_room.test.ts` (`332 tests across 40 suites`).
@@ -25,6 +27,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Documentation, Skills & Benchmarks**: Synced `README.md`, `README.ko.md`, `docs/SESSION_REVIEW.md`, `docs/SESSION_REVIEW.ko.md`, `skills/gamecore/SKILL.md`, and `.agents/skills/gamecore-developer/SKILL.md` to `v1.4.0` with updated test counts (`325 tests across 39 suites`), runtime selection guide, and standard vs. `incrementalHashing` matrix benchmarks.
 
 ### Fixed
+- **Network release boundaries**: validate nested sync messages before dispatch, bind client welcome/sync/ACK to expected identity and room, check the actual state hash before confirming a checkpoint, and preserve quota/actor on duplicate join. Add optional host `authorizeJoin` admission validation; actual authentication remains a transport/host responsibility.
 - **`DefaultPostHitMiddleware`**: Respected `ctx.rounding` via `applyRounding()` instead of hardcoding `Math.round`.
 - **`CombatSystem`**: Snapshotted and cleared `_pendingAttacks` before iteration so attacks queued inside listeners are preserved on the next tick, and guarded against duplicate `stats:died` emission on reflected self-kills.
 - **`StatPipeline`**: Tracked and cleaned stale dynamic formula dependencies on `defineStat()`, and sorted modifier summation by `sourceId` for insertion-order-independent determinism.

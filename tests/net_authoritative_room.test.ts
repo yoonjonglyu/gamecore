@@ -75,6 +75,7 @@ function setupArena(opts: {
   wireEncode?: boolean;
   recordReplay?: boolean;
   maxInputsPerClientPerTick?: number;
+  authorizeJoin?: (clientId: string, actor: string) => true | string;
 }) {
   const seed = opts.seed ?? 'net-seed-1';
   const link = new SimulatedNetworkLink({
@@ -97,6 +98,7 @@ function setupArena(opts: {
     transport: link.serverTransport,
     recordReplay: opts.recordReplay,
     maxInputsPerClientPerTick: opts.maxInputsPerClientPerTick,
+    authorizeJoin: opts.authorizeJoin,
   });
 
   const facts1: SessionFact[] = [];
@@ -306,3 +308,88 @@ describe.each([false, true])(
     });
   },
 );
+
+
+describe('v1.4 network release boundaries', () => {
+  it('rejects absent nested sync payloads instead of dispatching a malformed patch', () => {
+    for (const kind of ['patch', 'checkpoint', 'up_to_date']) {
+      expect(decodeWireMessage({ v: 1, kind: 'sync', sessionId: 'room-net', payload: { kind } }).ok).toBe(false);
+    }
+  });
+
+  it('binds welcome and sync to the expected room and identity, including checkpoint messages', () => {
+    const { link, room, serverSession, c1 } = setupArena({ incrementalHashing: false });
+    try {
+      const deliver = (message: unknown) => {
+        link.serverTransport.sendTo('c1', JSON.stringify(message));
+        link.flushAll();
+      };
+      deliver({ v: 1, kind: 'welcome', sessionId: 'another-room', manifestId: c1.session.manifestId, clientId: 'c1', actor: 'p1', tick: 0, hash: 'x' });
+      expect(c1.getStatus().connected).toBe(false);
+      c1.connect();
+      link.flushAll();
+      expect(c1.getStatus().connected).toBe(true);
+      const baseline = c1.getStatus().confirmedHash;
+      serverSession.step(1);
+      deliver({ v: 1, kind: 'sync', sessionId: 'another-room', payload: { kind: 'checkpoint', checkpoint: serverSession.captureCheckpoint(), reason: 'unknown_consumer' } });
+      expect(c1.getStatus().confirmedTick).toBe(0);
+      expect(c1.getStatus().confirmedHash).toBe(baseline);
+      deliver({ v: 1, kind: 'sync', sessionId: 'room-net', payload: { kind: 'patch' } });
+      expect(c1.getStatus().lastError).toMatch(/Invalid wire message/);
+      deliver({ v: 1, kind: 'input_ack', clientId: 'c2', actor: 'p2', seq: 1, tick: 1, accepted: true });
+      expect(c1.getStatus().acceptedInputs).toBe(0);
+      room.syncPeer('c1', true);
+      link.flushAll();
+      expect(c1.getStatus().confirmedTick).toBe(1);
+    } finally { c1.disconnect(); room.close(); }
+  });
+
+  it('denies unauthorized join and preserves actor and input quota across duplicate joins', () => {
+    const { link, room, serverSession } = setupArena({
+      incrementalHashing: false, maxInputsPerClientPerTick: 1,
+      authorizeJoin: (id, actor) => id === 'c1' && actor === 'p1' ? true : 'not authorized',
+    });
+    const t = link.createClientTransport('c1');
+    const evil = link.createClientTransport('evil');
+    const errors: string[] = [];
+    const accepted: boolean[] = [];
+    t.onMessage(raw => {
+      const d = decodeWireMessage(raw);
+      if (d.ok && d.value.kind === 'input_ack') accepted.push(d.value.accepted);
+      if (d.ok && d.value.kind === 'error') errors.push(d.value.code);
+    });
+    const join = { v: 1 as const, kind: 'join' as const, clientId: 'c1', actor: 'p1', manifestId: serverSession.manifestId };
+    try {
+      evil.send({ ...join, clientId: 'evil' });
+      link.flushAll();
+      expect(room.peerCount).toBe(0);
+      t.send(join);
+      link.flushAll();
+      const input = { v: 1 as const, kind: 'input' as const, clientId: 'c1', input: { actor: 'p1', seq: 1, tick: 1, type: 'move', payload: { dx: 1, dy: 0 } } };
+      t.send(input); link.flushAll();
+      t.send(join); link.flushAll();
+      t.send({ ...join, actor: 'p2' }); link.flushAll();
+      t.send({ ...input, input: { ...input.input, seq: 2 } }); link.flushAll();
+      expect(room.getPeers()[0].actor).toBe('p1');
+      expect(errors).toContain('join_denied');
+      expect(accepted).toEqual([true, false]);
+    } finally { room.close(); }
+  });
+
+  it.each([false, true])('checks actual state before trusting a matching checkpoint hash (incremental=%s)', (incrementalHashing) => {
+    const { link, room, serverSession, c1 } = setupArena({ incrementalHashing });
+    try {
+      c1.connect(); link.flushAll();
+      c1.stepPrediction(1);
+      room.step(1); link.flushAll();
+      const cp = serverSession.captureCheckpoint();
+      const corrupted = structuredClone(cp);
+      (corrupted.state.world as any).entities[0].tags.push('unexpected-tag');
+      const before = c1.reconciler.confirmedHash;
+      const result = c1.reconciler.reconcileWithCheckpoint(corrupted);
+      expect(result.ok).toBe(false);
+      expect(c1.reconciler.confirmedHash).toBe(before);
+      expect(c1.reconciler.reconcileWithCheckpoint(cp).ok).toBe(true);
+    } finally { c1.disconnect(); room.close(); }
+  });
+});

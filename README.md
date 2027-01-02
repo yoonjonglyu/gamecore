@@ -1,5 +1,13 @@
 # GameCore (`ryuis-gamecore`)
 
+## What's new in 1.4.0
+
+- Authoritative multiplayer synchronization (`/net`), client prediction/rollback and confirmed facts.
+- Standard subsystem codecs, deterministic replay, and opt-in incremental Merkle hashing.
+- Six playable samples, nine package entrypoints and expanded release validation.
+
+[**1.4.0 release & upgrade guide**](docs/RELEASE_1_4.md) · [Changelog](CHANGELOG.md) · [1.5 design draft (not implemented)](docs/CREATURE_SANDBOX_DESIGN.md)
+
 ## Interactive sample worlds
 
 | 01 · Rune Vault | 02 · Authority Lab | 03 · Relay Yard |
@@ -28,7 +36,7 @@ node node_modules/ryuis-gamecore/examples/browser-samples/serve.mjs
 
 The localhost links work only while the local server is running, not on GitHub itself. All six examples share navigation; their renderers are optional sample adapters, not core runtime dependencies. See [example guides 01/02/04/05/06](examples/browser-samples/README.md) and [03](examples/verification-3d/README.md).
 
-[1.3.0 release review, checkpoint compatibility and 3D adapter example](docs/SESSION_REVIEW.md)
+[Historical 1.3.0 release review with 1.4 follow-up, checkpoint compatibility and 3D adapter example](docs/SESSION_REVIEW.md)
 
 <p align="center">
   <strong>Headless, Deterministic, Universal Game State & Simulation Framework</strong><br>
@@ -337,7 +345,7 @@ See [Simulation Runtime Design](./docs/SIMULATION_DESIGN.md) ([한국어](./docs
 
 ## 🛠️ Testing & Verification
 
-GameCore includes a comprehensive test suite (332 tests across 40 suites) covering every subsystem:
+GameCore includes a comprehensive test suite (337 tests across 40 suites) covering every subsystem:
 
 ```bash
 # Run unit & integration tests

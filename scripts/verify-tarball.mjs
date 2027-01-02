@@ -1,8 +1,8 @@
 /**
  * Offline tarball packaging smoke check:
  * Packs `ryuis-gamecore` into a temporary directory, extracts it into an isolated
- * `node_modules/ryuis-gamecore` layout (no network required), and verifies all 8
- * package exports in both ESM and CJS plus core v1.4 runtime APIs.
+ * `node_modules/ryuis-gamecore` layout (no network required), and verifies non-React package imports plus core v1.4 runtime APIs.
+ * All nine ESM/CJS entrypoints and declarations are covered by verify-entrypoints.mjs.
  */
 
 import { execFileSync } from 'node:child_process';

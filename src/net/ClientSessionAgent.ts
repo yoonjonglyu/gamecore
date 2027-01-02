@@ -219,6 +219,12 @@ export class ClientSessionAgent<
     const msg = decoded.value;
     switch (msg.kind) {
       case 'welcome': {
+        if (msg.clientId !== this.clientId || msg.actor !== this.actor ||
+            msg.manifestId !== this.session.manifestId || (this._sessionId && msg.sessionId !== this._sessionId)) {
+          this._lastError = 'Unexpected welcome identity, manifest or session';
+          this._emitStatus();
+          return;
+        }
         this._connected = true;
         this._sessionId = msg.sessionId;
         this._lastError = undefined;
@@ -226,12 +232,22 @@ export class ClientSessionAgent<
         break;
       }
       case 'input_ack': {
+        if (msg.clientId !== this.clientId || msg.actor !== this.actor) {
+          this._lastError = 'Unexpected input acknowledgement identity';
+          this._emitStatus();
+          return;
+        }
         if (msg.accepted) this._acceptedInputs++;
         else this._rejectedInputs++;
         this._emitStatus();
         break;
       }
       case 'sync': {
+        if (!this._sessionId || msg.sessionId !== this._sessionId) {
+          this._lastError = 'Unexpected sync session; connect to the expected room first';
+          this._emitStatus();
+          return;
+        }
         const { payload } = msg;
         if (payload.kind === 'up_to_date') {
           this._emitStatus();

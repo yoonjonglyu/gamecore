@@ -1,5 +1,13 @@
 # GameCore (`ryuis-gamecore`)
 
+## 1.4.0 주요 변경점
+
+- 권위 멀티플레이 동기화(`/net`), 클라이언트 예측·롤백 및 확정 Fact.
+- 표준 하위 시스템 코덱, 결정론 리플레이, 선택형 증분 머클 해싱.
+- 인터랙티브 예제 6종, 패키지 진입점 9개 및 릴리즈 검증 확대.
+
+[**1.4.0 변경점 및 업그레이드 가이드**](docs/RELEASE_1_4.ko.md) · [변경 이력](CHANGELOG.md) · [1.5 설계 초안(미구현)](docs/CREATURE_SANDBOX_DESIGN.ko.md)
+
 ## 인터랙티브 샘플 월드
 
 | 01 · Rune Vault | 02 · Authority Lab | 03 · Relay Yard |
@@ -28,7 +36,7 @@ node node_modules/ryuis-gamecore/examples/browser-samples/serve.mjs
 
 로컬 주소는 서버가 실행 중인 PC에서만 작동하며 GitHub 자체에서 실행되는 링크가 아닙니다. 샘플 6개는 공통 탐색 메뉴로 이동할 수 있고, 렌더러는 선택적인 예제 어댑터로 코어 런타임 의존성이 아닙니다. [01/02/04/05/06 실행 가이드](examples/browser-samples/README.ko.md) · [03 실행 가이드](examples/verification-3d/README.ko.md).
 
-[1.3 프리뷰 검토, 체크포인트 호환성과 3D 어댑터 예제](docs/SESSION_REVIEW.ko.md)
+[1.3 릴리즈 검토 및 1.4 후속 검증, 체크포인트 호환성과 3D 어댑터 예제](docs/SESSION_REVIEW.ko.md)
 
 > **Headless, Deterministic, Universal Game Engine & State Framework**  
 > 특정 실행 환경(Web Canvas, React, Node.js 서버, React Native, Godot/Wasm 브릿지 등)에 구애받지 않고 **게임의 상태, 수치 연산, 룰 검증, 시뮬레이션 및 연출 프로토콜**을 완벽히 캡슐화하는 범용 0-Dependency 게임 코어 엔진입니다.

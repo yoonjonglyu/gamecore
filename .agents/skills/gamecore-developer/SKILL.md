@@ -363,6 +363,8 @@ void [btMem, log, reconciler, verifySessionReplay];
 ```
 
 ### U. 턴키 권위 멀티플레이어 룸 & 클라이언트 (`ryuis-gamecore/net`)
+
+실제 네트워크에서는 전송 계층 clientId 인증, `authorizeJoin` 가입 권한, `authorizeInput` 및 게임별 입력 검증이 필요하다. 기본 actor 일치는 사용자 인증이 아니다. 아래 예제는 로컬 모의 전송만 검증한다.
 ```ts
 import {
   AuthoritativeRoom,
